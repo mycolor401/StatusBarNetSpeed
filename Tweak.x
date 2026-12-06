@@ -2,9 +2,13 @@
 //  StatusBarNetSpeed  Tweak.x
 //  iOS 15.5+ / SpringBoard / arm64 + arm64e
 //
-//  在状态栏「信号图标」正下方显示实时网速
-//  hook：_UIStatusBar -layoutSubviews 与 UIStatusBarSignalStrengthItemView -layoutSubviews
-//  诊断：com.jdev.statusspeed.diag（ctor / classXXX / tree / layoutN）
+//  iOS 15 的状态栏结构（实测）：
+//    UIStatusBar_Modern → _UIStatusBar → _UIStatusBarForegroundView
+//        → _UIStatusBarCellularSignalView / _UIStatusBarWifiSignalView
+//    UIStatusBarSignalStrengthItemView 类虽然存在，但已不被实例化，不能 hook
+//
+//  做法：hook _UIStatusBar -layoutSubviews，递归找到 CellularSignalView，
+//        把 label 挂到 _UIStatusBar 上、定位在某下方。
 // ============================================================
 
 #import <Foundation/Foundation.h>
@@ -111,42 +115,6 @@ static void SBNSDiag(NSString *key, NSString *value) {
                              (__bridge CFStringRef)(value ?: @""),
                              (__bridge CFStringRef)kDiagDomain);
     CFPreferencesAppSynchronize((__bridge CFStringRef)kDiagDomain);
-}
-
-// 递归 dump：只记类名含 Status/Signal 的视图
-static void SBNSDumpTree(UIView *v, int depth, NSMutableString *out) {
-    if (!v || depth > 10) return;
-    NSString *cn = NSStringFromClass([v class]);
-    if ([cn rangeOfString:@"Status"].location != NSNotFound ||
-        [cn rangeOfString:@"Signal"].location != NSNotFound) {
-        NSString *pad = [@"" stringByPaddingToLength:(NSUInteger)(depth * 2)
-                                          withString:@" "
-                                         startingAtIndex:0];
-        [out appendFormat:@"%@%@ %@\n", pad, cn, NSStringFromCGRect([v frame])];
-    }
-    for (UIView *s in [v subviews]) SBNSDumpTree(s, depth + 1, out);
-}
-
-static void SBNSDiagDumpWindows(void) {
-    NSMutableString *out = [NSMutableString string];
-
-    Class appCls = NSClassFromString(@"UIApplication");
-    if (!appCls) { SBNSDiag(@"tree", @"no UIApplication"); return; }
-    id app = ((id (*)(id, SEL))objc_msgSend)(appCls, @selector(sharedApplication));
-    if (!app) { SBNSDiag(@"tree", @"no sharedApplication"); return; }
-    if (![app respondsToSelector:@selector(windows)]) { SBNSDiag(@"tree", @"no windows"); return; }
-
-    NSArray *windows = ((id (*)(id, SEL))objc_msgSend)(app, @selector(windows));
-    [out appendFormat:@"windows=%lu\n", (unsigned long)windows.count];
-
-    int i = 0;
-    for (UIWindow *w in windows) {
-        [out appendFormat:@"[W%d] %@ %@\n", i,
-         NSStringFromClass([w class]), NSStringFromCGRect([w frame])];
-        SBNSDumpTree(w, 1, out);
-        if (++i > 12) break;
-    }
-    SBNSDiag(@"tree", out);
 }
 
 #pragma mark - 配置读取
@@ -410,22 +378,27 @@ static void SBNSLayoutInItemView(UIView *item) {
     SBNSEnsureTimer();
 }
 
-// 在状态栏根视图里找信号视图
+// 递归找类名含 needle 的视图
+static UIView *SBNSFindViewContaining(UIView *v, NSString *needle, int depth) {
+    if (!v || depth > 6) return nil;
+    NSString *cn = NSStringFromClass([v class]);
+    if ([cn rangeOfString:needle].location != NSNotFound) return v;
+    for (UIView *s in v.subviews) {
+        UIView *r = SBNSFindViewContaining(s, needle, depth + 1);
+        if (r) return r;
+    }
+    return nil;
+}
+
 static void SBNSLayoutForBar(UIView *bar) {
-    Class sigClass = NSClassFromString(@"UIStatusBarSignalStrengthItemView");
+    UIView *signal = SBNSFindViewContaining(bar, @"CellularSignalView", 0);
+    if (!signal) signal = SBNSFindViewContaining(bar, @"WifiSignalView", 0);
+    if (!signal) signal = SBNSFindViewContaining(bar, @"SignalView", 0);
 
-    SBNSDiag(@"barChildrenCount", [NSString stringWithFormat:@"%lu", (unsigned long)bar.subviews.count]);
+    SBNSDiag(@"barScan", [NSString stringWithFormat:@"children=%lu signal=%@",
+                           (unsigned long)bar.subviews.count,
+                           signal ? NSStringFromClass([signal class]) : @"nil"]);
 
-    UIView *signal = nil;
-    for (UIView *v in bar.subviews) {
-        if (sigClass && [v isKindOfClass:sigClass]) { signal = v; break; }
-    }
-    if (!signal) {
-        for (UIView *v in bar.subviews) {
-            NSString *cn = NSStringFromClass([v class]);
-            if ([cn rangeOfString:@"Signal"].location != NSNotFound) { signal = v; break; }
-        }
-    }
     if (signal) SBNSLayoutInItemView(signal);
 }
 
@@ -445,31 +418,10 @@ static void SBNSLayoutForBar(UIView *bar) {
 
 %end
 
-%hook UIStatusBarSignalStrengthItemView
-
-- (void)layoutSubviews {
-    %orig;
-    SBNSReloadPrefs();
-    SBNSLayoutInItemView((UIView *)self);
-}
-
-%end
-
 #pragma mark - 构造函数
 
 %ctor {
     SBNSDiag(@"ctor", [NSString stringWithFormat:@"%@ pid=%d %@",
                        [NSProcessInfo processInfo].processName,
                        getpid(), [NSDate date]]);
-    SBNSDiag(@"classSignal", NSClassFromString(@"UIStatusBarSignalStrengthItemView") ? @"yes" : @"no");
-    SBNSDiag(@"classBar", NSClassFromString(@"_UIStatusBar") ? @"yes" : @"no");
-
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(3 * NSEC_PER_SEC)),
-                   dispatch_get_main_queue(), ^{
-        SBNSDiagDumpWindows();
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(4 * NSEC_PER_SEC)),
-                       dispatch_get_main_queue(), ^{
-            SBNSDiagDumpWindows();
-        });
-    });
 }

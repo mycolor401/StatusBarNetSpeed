@@ -2,15 +2,18 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-    <key>cell</key>
-    <string>PSLinkCell</string>
-    <key>label</key>
-    <string>网速</string>
-    <key>bundle</key>
-    <string>StatusBarNetSpeedPrefs</string>
-    <key>isController</key>
-    <true/>
-    <key>id</key>
-    <string>StatusBarNetSpeedPrefs</string>
+    <key>entry</key>
+    <dict>
+        <key>bundle</key>
+        <string>StatusBarNetSpeedPrefs</string>
+        <key>cell</key>
+        <string>PSLinkCell</string>
+        <key>detail</key>
+        <string>StatusBarNetSpeedRootListController</string>
+        <key>isController</key>
+        <true/>
+        <key>label</key>
+        <string>网速</string>
+    </dict>
 </dict>
 </plist>
