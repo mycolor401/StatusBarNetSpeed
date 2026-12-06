@@ -17,16 +17,19 @@ jobs:
           git clone --recursive --depth 1 https://github.com/theos/theos.git "$HOME/theos"
           mkdir -p "$HOME/theos/sdks"
           git clone --depth 1 https://github.com/theos/sdks.git /tmp/sdks
-          for v in 15.6 15.5 16.4 14.5; do
-            if [ -d "/tmp/sdks/iPhoneOS${v}.sdk" ]; then cp -R "/tmp/sdks/iPhoneOS${v}.sdk" "$HOME/theos/sdks/"; fi
-          done
+          cp -R /tmp/sdks/iPhoneOS*.sdk "$HOME/theos/sdks/" 2>/dev/null || true
           ls -la "$HOME/theos/sdks"
+          xcodebuild -version || true
+          which clang ld ldid dpkg-deb || true
 
       - name: Build (rootless, arm64 + arm64e)
         run: |
-          make package FINALPACKAGE=1 THEOS="$HOME/theos" THEOS_PACKAGE_SCHEME=rootless ARCHS="arm64 arm64e"
+          SDKVER=$(ls "$HOME/theos/sdks" | sed -e 's/^iPhoneOS//' -e 's/\.sdk$//' | sort | tail -1)
+          echo "SDK detected: $SDKVER"
+          make package FINALPACKAGE=1 THEOS="$HOME/theos" THEOS_PACKAGE_SCHEME=rootless ARCHS="arm64 arm64e" TARGET="iphone:clang:${SDKVER}:15.0"
+          echo "--- packages ---"
           ls -la packages
-          file .theos/obj/*/StatusBarNetSpeed.dylib .theos/_/var/jb/Library/MobileSubstrate/DynamicLibraries/StatusBarNetSpeed.dylib || true
+          file .theos/_/var/jb/Library/MobileSubstrate/DynamicLibraries/StatusBarNetSpeed.dylib || true
 
       - name: Convert to roothide layout
         run: |
@@ -43,8 +46,7 @@ jobs:
           sed -i '' 's/^Architecture: .*/Architecture: iphoneos-arm64e/' /tmp/rh/DEBIAN/control
           sed -i '' "s/^Version: .*/Version: ${VER}-roothide/" /tmp/rh/DEBIAN/control
           dpkg-deb -b /tmp/rh "com.jdev.statusspeed_${VER}-roothide_iphoneos-arm64e.deb"
-          cp "com.jdev.statusspeed_${VER}-roothide_iphoneos-arm64e.deb" StatusBarNetSpeed-roothide.deb
-          dpkg-deb -c "StatusBarNetSpeed-roothide.deb"
+          dpkg-deb -c "com.jdev.statusspeed_${VER}-roothide_iphoneos-arm64e.deb"
           ls -la
 
       - name: Upload artifact
