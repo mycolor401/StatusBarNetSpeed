@@ -2,25 +2,26 @@
 
 在 iOS 15 状态栏的信号柱下方显示实时网速（`0.0K/s` / `128.4K/s` / `1.2M/s`），主屏、锁屏、App 内都生效。
 
-当前版本：**1.1.1**
+当前版本：**1.1.3**
 
 ## 功能
 
-- 网速文字紧贴在信号柱下方，不重叠；信号柱可选缩小 + 上移，给文字腾出空间
-- 颜色自动跟随状态栏前景色（浅色壁纸黑字、深色白字，App 内跟随各自导航栏配色）
-- 默认只显示下行，可切换「只上行」/「上下行」（格式 `下行|上行`，如 `12.3K|1.0K`）
-- 每秒采样一次，用 `sysctl(NET_RT_IFLIST2)` 直接读网卡计数
-- App 内同样显示（状态栏在 App 进程里由 UIKit 绘制，所以需要注入所有进程）
+- 网速文字贴在信号柱下方，不重叠；信号柱可选缩小 + 上移，给文字腾空间
+- 颜色每次布局重取，跟随状态栏前景色（浅色壁纸黑字、深色白字、App 内跟随各自导航栏）
+- 默认只显示下行，可切「只上行」/「上下行」（格式 `12.3K|1.0K`）
+- 每秒采样，`sysctl(NET_RT_IFLIST2)` 直接读网卡计数
+- App 内同样显示（状态栏在 App 进程里绘制，需注入所有进程）
+- 位置稳定：布局定稿后再计算（`dispatch_async` 下一轮 runloop），换场景不漂移
 
 ## 安装
 
 从 Release 下载 roothide 版，用 Sileo / Fila 安装后 respring：
 
 ```
-https://github.com/mycolor401/StatusBarNetSpeed/releases/download/latest/com.jdev.statusspeed_1.1.1-roothide_iphoneos-arm64e.deb
+https://github.com/mycolor401/StatusBarNetSpeed/releases/download/latest/com.jdev.statusspeed_1.1.3-roothide_iphoneos-arm64e.deb
 ```
 
-- `*-roothide_iphoneos-arm64e.deb` —— roothide / Dopamine 环境（本机用的这个）
+- `*-roothide_iphoneos-arm64e.deb` —— roothide / Dopamine 环境
 - `*_iphoneos-arm64.deb` —— 标准 rootless（/var/jb）环境
 
 ## 设置
@@ -42,7 +43,7 @@ https://github.com/mycolor401/StatusBarNetSpeed/releases/download/latest/com.jde
 
 ```text
 进程：SpringBoard + 各 App（Filter: Mode = Any）
-hook：_UIStatusBar -layoutSubviews
+hook：_UIStatusBar -layoutSubviews → dispatch_async 到下一轮 runloop 再算位置
 查找：递归找 _UIStatusBarCellularSignalView → _UIStatusBarWifiSignalView → 含 Signal 的视图
 挂载：label 挂到 _UIStatusBar 上，水平居中于信号柱中心，垂直在柱下方
 宽度：固定 46pt（文字长短不影响位置，避免左右跳）
@@ -61,29 +62,30 @@ UIStatusBar_Modern
       _UIStatusBarStringView
 ```
 
-注意：`UIStatusBarSignalStrengthItemView` 这个类在 iOS 15 里虽然还存在，但**已不被实例化**，hook 它不会有任何效果。
+注意：`UIStatusBarSignalStrengthItemView` 在 iOS 15 里虽然还存在，但**已不被实例化**，hook 它不会有任何效果。
 
 ## 构建
 
-由 GitHub Actions 在 macOS runner 上构建（Xcode 的 clang/ld64 能正确产出 arm64e，手机端 clang-14 做不到）：
+由 GitHub Actions 在 macOS runner 上构建（Xcode 的 clang/ld64 能正确产出 arm64e）：
 
 ```bash
 make package FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=rootless ARCHS="arm64 arm64e"
 ```
 
-CI 会额外转出一个 roothide 布局的包（`Architecture: iphoneos-arm64e`、去掉 `/var/jb` 前缀），并清理 Release 里的旧版本资产。
+CI 额外转出 roothide 布局的包（`Architecture: iphoneos-arm64e`、去 `/var/jb` 前缀），并自动清理 Release 里的旧版本资产。
 
 ## 已知限制
 
-- `Mode = Any` 会让所有 App 都加载这个 dylib。若某个 App 闪退或检测越狱，用 **Choicy** 对本插件在该 App 里关闭即可
+- `Mode = Any` 会让所有 App 都加载 dylib。若某个 App 闪退或检测越狱，用 **Choicy** 对本插件在该 App 里关闭
 - 部分 App 隐藏状态栏（全屏视频、游戏）时不会有网速，属正常
 
 ## 版本记录
 
-- **1.1.1** 固定宽度消除位置跳动；只在变化时更新控件（流畅度）；新图标
+- **1.1.3** 位置改为布局定稿后计算（`dispatch_async` 下一轮），修复换场景时信号+网速整体上下偏移
+- **1.1.2** 图标改为 @1x/@2x/@3x 三份（修尺寸过大）；固定宽度消除左右跳
+- **1.1.1** 只在值变化时更新控件（流畅度）
 - **1.1.0** 支持 App 内显示（Mode = Any）；修复长数字被截成 `...`；颜色每次布局重取
-- **1.0.5** 信号柱可选缩放/上移（transform 实现，不改系统布局）
-- **1.0.4** 文字改为落在信号柱下方（默认偏移 -1），不再压住信号柱
-- **1.0.3** hook 改到 `_UIStatusBar` 并定位 `_UIStatusBarCellularSignalView`（之前 hook 的类在 iOS 15 不被实例化）；修复入口 plist 缺 `entry` 包裹导致设置页不显示
-- **1.0.2** 加窗口视图树诊断
-- **1.0.0/1.0.1** 初始版本（CI 起步，修 SDK 选择与 GITHUB_TOKEN 权限）
+- **1.0.5** 信号柱可选缩放/上移（transform 实现）
+- **1.0.4** 文字改为落在信号柱下方（默认偏移 -1）
+- **1.0.3** hook 改到 `_UIStatusBar` 并定位 `_UIStatusBarCellularSignalView`；修复入口 plist 缺 `entry` 包裹
+- **1.0.0~1.0.2** 初始版本（CI 起步：修 SDK 选择、GITHUB_TOKEN 权限、诊断）
