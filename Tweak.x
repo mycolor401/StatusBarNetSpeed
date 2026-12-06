@@ -2,7 +2,7 @@
 //  StatusBarNetSpeed  Tweak.x
 //  iOS 15.5+ / arm64 + arm64e
 //
-//  v1.1.1 重点：位置稳定（固定宽度 label）+ 只在变化时重绘
+//  v1.1.2：位置只在第一次算准后固定，换场景不再跳
 // ============================================================
 
 #import <Foundation/Foundation.h>
@@ -90,9 +90,6 @@ static NSString * const kKeyFontSize  = @"fontSize";
 static NSString * const kKeyOffset    = @"offset";
 
 static const NSInteger kSpeedLabelTag = 0x534E53;
-static const void *kSBNAssocRect = &kSBNAssocRect;
-
-// 固定宽度：文字长短变化不再导致左右移位
 static const CGFloat kSpeedLabelWidth = 46.0;
 
 static BOOL      gEnabled   = YES;
@@ -106,6 +103,14 @@ static NSTimer *gTimer = nil;
 static unsigned long long gLastDown = 0;
 static unsigned long long gLastUp   = 0;
 static NSTimeInterval gLastTime = 0;
+
+// 首次算出的稳定位置（相对状态栏），后续所有场景复用
+static CGRect  gStableFrame   = CGRectZero;
+static CGSize  gStableBarSize = CGSizeZero;
+static CGFloat gStableFont    = -1.0;
+static CGFloat gStableOffset  = -999.0;
+static CGFloat gStableScale   = -1.0;
+static CGFloat gStableLift    = -999.0;
 
 #pragma mark - 诊断
 
@@ -279,22 +284,25 @@ static UIColor *SBNSFindForeground(UIView *v, int depth) {
     return nil;
 }
 
-// 固定宽度定位：文字长短不影响水平位置，只在 frame 真变时赋值
+// 只在“首次”或“设置变了/横竖屏切换”时重算，其余场景一律复用缓存位置
+static BOOL SBNSNeedsRecalc(CGSize barSize) {
+    if (gStableFrame.size.width <= 0) return YES;
+    if (fabs(gFontSize - gStableFont) > 0.01) return YES;
+    if (fabs(gOffset - gStableOffset) > 0.01) return YES;
+    if (fabs(gSignalScale - gStableScale) > 0.01) return YES;
+    if (fabs(gSignalLift - gStableLift) > 0.01) return YES;
+    if (gStableBarSize.width > 1.0 &&
+        fabs(barSize.width / gStableBarSize.width - 1.0) > 0.15) return YES;
+    if (gStableBarSize.height > 1.0 &&
+        fabs(barSize.height / gStableBarSize.height - 1.0) > 0.15) return YES;
+    return NO;
+}
+
 static void SBNSFitLabel(UILabel *l) {
     if (!l) return;
-    NSValue *v = objc_getAssociatedObject(l, kSBNAssocRect);
-    if (!v) return;
-
-    CGRect ir = [v CGRectValue];
-    if (ir.size.width <= 1.0 || ir.size.height <= 1.0) return;
-
-    CGFloat h = MAX(ceil(gFontSize) + 4.0, 9.0);
-    CGRect f = CGRectMake(CGRectGetMidX(ir) - kSpeedLabelWidth / 2.0,
-                          CGRectGetMaxY(ir) - gOffset,
-                          kSpeedLabelWidth,
-                          h);
-    if (!CGRectEqualToRect(l.frame, f)) {
-        l.frame = f;
+    if (gStableFrame.size.width <= 0) return;
+    if (!CGRectEqualToRect(l.frame, gStableFrame)) {
+        l.frame = gStableFrame;
     }
 }
 
@@ -412,13 +420,27 @@ static void SBNSLayoutInItemView(UIView *item) {
     if (![label.font isEqual:font]) label.font = font;
 
     UIColor *fg = SBNSFindForeground(root, 0);
-    if (fg && ![label.textColor isEqual:fg]) label.textColor = fg;
-    if (!fg && !label.textColor) label.textColor = [UIColor whiteColor];
+    if (fg) {
+        if (![label.textColor isEqual:fg]) label.textColor = fg;
+    } else if (!label.textColor) {
+        label.textColor = [UIColor whiteColor];
+    }
 
-    CGRect itemRect = [item convertRect:item.bounds toView:root];
-    objc_setAssociatedObject(label, kSBNAssocRect,
-                             [NSValue valueWithCGRect:itemRect],
-                             OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    if (SBNSNeedsRecalc(root.bounds.size)) {
+        CGRect itemRect = [item convertRect:item.bounds toView:root];
+        if (itemRect.size.width > 1.0 && itemRect.size.height > 1.0) {
+            CGFloat h = MAX(ceil(gFontSize) + 4.0, 9.0);
+            gStableFrame = CGRectMake(CGRectGetMidX(itemRect) - kSpeedLabelWidth / 2.0,
+                                      CGRectGetMaxY(itemRect) - gOffset,
+                                      kSpeedLabelWidth, h);
+            gStableBarSize = root.bounds.size;
+            gStableFont = gFontSize;
+            gStableOffset = gOffset;
+            gStableScale = gSignalScale;
+            gStableLift = gSignalLift;
+            SBNSDiag(@"stable", NSStringFromCGRect(gStableFrame));
+        }
+    }
 
     SBNSFitLabel(label);
 
