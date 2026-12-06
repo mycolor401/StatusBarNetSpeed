@@ -2,9 +2,7 @@
 //  StatusBarNetSpeed  Tweak.x
 //  iOS 15.5+ / arm64 + arm64e
 //
-//  注入范围：Mode = Any（SpringBoard + 各 App），因为 App 内状态栏由 App 进程自己绘制
-//  目标：_UIStatusBar → _UIStatusBarForegroundView → _UIStatusBarCellularSignalView
-//  label 宽度随文字自适应（修 “...” 截断）；颜色每次布局重取，随场景/壁纸变化
+//  v1.1.1 重点：位置稳定（固定宽度 label）+ 只在变化时重绘
 // ============================================================
 
 #import <Foundation/Foundation.h>
@@ -93,6 +91,9 @@ static NSString * const kKeyOffset    = @"offset";
 
 static const NSInteger kSpeedLabelTag = 0x534E53;
 static const void *kSBNAssocRect = &kSBNAssocRect;
+
+// 固定宽度：文字长短变化不再导致左右移位
+static const CGFloat kSpeedLabelWidth = 46.0;
 
 static BOOL      gEnabled   = YES;
 static NSInteger gDirection = 0;
@@ -278,20 +279,23 @@ static UIColor *SBNSFindForeground(UIView *v, int depth) {
     return nil;
 }
 
-// 根据当前文字重新算宽度，避免长文本被截成 “...”
+// 固定宽度定位：文字长短不影响水平位置，只在 frame 真变时赋值
 static void SBNSFitLabel(UILabel *l) {
     if (!l) return;
     NSValue *v = objc_getAssociatedObject(l, kSBNAssocRect);
     if (!v) return;
+
     CGRect ir = [v CGRectValue];
+    if (ir.size.width <= 1.0 || ir.size.height <= 1.0) return;
 
-    CGSize sz = [l sizeThatFits:CGSizeMake(300.0, 30.0)];
-    CGFloat w = MAX(sz.width + 2.0, 28.0);
-    CGFloat h = MAX(sz.height, 9.0);
-
-    l.frame = CGRectMake(CGRectGetMidX(ir) - w / 2.0,
-                         CGRectGetMaxY(ir) - gOffset,
-                         w, h);
+    CGFloat h = MAX(ceil(gFontSize) + 4.0, 9.0);
+    CGRect f = CGRectMake(CGRectGetMidX(ir) - kSpeedLabelWidth / 2.0,
+                          CGRectGetMaxY(ir) - gOffset,
+                          kSpeedLabelWidth,
+                          h);
+    if (!CGRectEqualToRect(l.frame, f)) {
+        l.frame = f;
+    }
 }
 
 static void SBNSTick(void);
@@ -306,8 +310,8 @@ static void SBNSEnsureTimer(void) {
 
 static void SBNSApplyText(NSString *text, BOOL hidden) {
     for (UILabel *l in [SBNSAllLabels() allObjects]) {
-        l.text = text;
-        l.hidden = hidden;
+        if (l.hidden != hidden) l.hidden = hidden;
+        if (![l.text isEqualToString:text]) l.text = text;
         SBNSFitLabel(l);
     }
 }
@@ -387,7 +391,10 @@ static void SBNSLayoutInItemView(UIView *item) {
         label.backgroundColor = [UIColor clearColor];
         label.userInteractionEnabled = NO;
         label.lineBreakMode = NSLineBreakByClipping;
+        label.adjustsFontSizeToFitWidth = YES;
+        label.minimumScaleFactor = 0.75;
         label.text = @"0.0K/s";
+        label.hidden = YES;
         label.layer.shadowColor = [UIColor blackColor].CGColor;
         label.layer.shadowOpacity = 0.35;
         label.layer.shadowRadius = 0.5;
@@ -400,20 +407,22 @@ static void SBNSLayoutInItemView(UIView *item) {
         [root addSubview:label];
     }
 
-    label.font = [UIFont monospacedDigitSystemFontOfSize:gFontSize
-                                                  weight:UIFontWeightSemibold];
+    UIFont *font = [UIFont monospacedDigitSystemFontOfSize:gFontSize
+                                                    weight:UIFontWeightSemibold];
+    if (![label.font isEqual:font]) label.font = font;
 
-    // 颜色：每次布局重取，随场景/壁纸/状态栏样式变化
     UIColor *fg = SBNSFindForeground(root, 0);
-    label.textColor = fg ?: [UIColor whiteColor];
+    if (fg && ![label.textColor isEqual:fg]) label.textColor = fg;
+    if (!fg && !label.textColor) label.textColor = [UIColor whiteColor];
 
-    // 记录信号柱在状态栏坐标系里的位置，tick 时用它重算宽度与位置
     CGRect itemRect = [item convertRect:item.bounds toView:root];
     objc_setAssociatedObject(label, kSBNAssocRect,
                              [NSValue valueWithCGRect:itemRect],
                              OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 
     SBNSFitLabel(label);
+
+    if (gEnabled && label.hidden) label.hidden = NO;
 
     SBNSEnsureTimer();
 }
@@ -445,7 +454,7 @@ static void SBNSLayoutForBar(UIView *bar) {
     %orig;
     static NSTimeInterval last = 0;
     NSTimeInterval now = [NSDate timeIntervalSinceReferenceDate];
-    if (now - last < 0.3) return;
+    if (now - last < 0.2) return;
     last = now;
     SBNSReloadPrefs();
     SBNSLayoutForBar((UIView *)self);

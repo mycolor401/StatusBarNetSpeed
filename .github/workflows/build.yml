@@ -31,11 +31,80 @@ jobs:
       - name: Generate prefs icon
         run: |
           mkdir -p prefs/Resources
-          SRC=/System/Library/CoreServices/CoreTypes.bundle/Contents/Resources/GenericApplicationIcon.icns
-          sips -s format png -z 58 58 "$SRC" --out prefs/Resources/icon.png 2>/dev/null \
-            || sips -s format png -z 58 58 /System/Library/CoreServices/CoreTypes.bundle/Contents/Resources/GenericDocumentIcon.icns --out prefs/Resources/icon.png 2>/dev/null \
-            || true
-          ls -la prefs/Resources/ || true
+          python3 - <<'PY'
+          import zlib, struct, math
+
+          S = 58
+          R = 13
+
+          def rgba(x, y):
+              # 圆角矩形
+              dx = dy = 0
+              if x < R and y < R:
+                  dx, dy = R - x, R - y
+              elif x >= S - R and y < R:
+                  dx, dy = x - (S - R - 1), R - y
+              elif x < R and y >= S - R:
+                  dx, dy = R - x, y - (S - R - 1)
+              elif x >= S - R and y >= S - R:
+                  dx, dy = x - (S - R - 1), y - (S - R - 1)
+              if dx * dx + dy * dy > R * R:
+                  return (0, 0, 0, 0)
+              t = y / (S - 1.0)
+              r = int(10 + (72 - 10) * t)
+              g = int(126 + (210 - 126) * t)
+              b = int(255 - (255 - 250) * t)
+              return (r, g, b, 255)
+
+          img = [[rgba(x, y) for x in range(S)] for y in range(S)]
+
+          def put(x, y, c, a=255):
+              if 0 <= x < S and 0 <= y < S:
+                  base = img[y][x]
+                  sa = a / 255.0
+                  if base[3] == 0:
+                      return
+                  img[y][x] = (
+                      int(c[0] * sa + base[0] * (1 - sa)),
+                      int(c[1] * sa + base[1] * (1 - sa)),
+                      int(c[2] * sa + base[2] * (1 - sa)),
+                      255,
+                  )
+
+          # 四根信号柱（高度递增）
+          base_y = 34
+          heights = [7, 12, 17, 22]
+          bw, gap, x0 = 6, 3, 7
+          for i, h in enumerate(heights):
+              bx = x0 + i * (bw + gap)
+              for y in range(base_y - h, base_y):
+                  for x in range(bx, bx + bw):
+                      put(x, y, (255, 255, 255), 240)
+
+          # 底部一条细横线（代表网速）
+          for y in range(39, 42):
+              for x in range(7, 51):
+                  put(x, y, (255, 255, 255), 190)
+
+          raw = b''
+          for y in range(S):
+              raw += b'\x00'
+              for x in range(S):
+                  r, g, b, a = img[y][x]
+                  raw += bytes([r, g, b, a])
+
+          def chunk(t, d):
+              return struct.pack('>I', len(d)) + t + d + struct.pack('>I', zlib.crc32(t + d) & 0xffffffff)
+
+          png = b'\x89PNG\r\n\x1a\n'
+          png += chunk(b'IHDR', struct.pack('>IIBBBBB', S, S, 8, 6, 0, 0, 0))
+          png += chunk(b'IDAT', zlib.compress(raw, 9))
+          png += chunk(b'IEND', b'')
+
+          open('prefs/Resources/icon.png', 'wb').write(png)
+          print('icon written', len(png))
+          PY
+          ls -la prefs/Resources/
 
       - name: Build (rootless, arm64 + arm64e)
         id: build
