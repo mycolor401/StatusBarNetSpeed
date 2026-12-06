@@ -2,13 +2,10 @@
 //  StatusBarNetSpeed  Tweak.x
 //  iOS 15.5+ / SpringBoard / arm64 + arm64e
 //
-//  iOS 15 的状态栏结构（实测）：
+//  iOS 15 状态栏结构（实测）：
 //    UIStatusBar_Modern → _UIStatusBar → _UIStatusBarForegroundView
 //        → _UIStatusBarCellularSignalView / _UIStatusBarWifiSignalView
-//    UIStatusBarSignalStrengthItemView 类虽然存在，但已不被实例化，不能 hook
-//
-//  做法：hook _UIStatusBar -layoutSubviews，递归找到 CellularSignalView，
-//        把 label 挂到 _UIStatusBar 上、定位在某下方。
+//  label 挂到 _UIStatusBar，默认放在信号柱「下方」，不重叠。
 // ============================================================
 
 #import <Foundation/Foundation.h>
@@ -97,10 +94,13 @@ static NSString * const kKeyOffset    = @"offset";
 
 static const NSInteger kSpeedLabelTag = 0x534E53;
 
+// offset 语义：label.y = 信号柱底部 - offset
+// offset = -1 → 文字在信号柱下方 1pt（不重叠）
+// offset 越大 → 越往上，会盖住信号柱
 static BOOL      gEnabled   = YES;
 static NSInteger gDirection = 0;
 static CGFloat   gFontSize  = 7.5;
-static CGFloat   gOffset    = 3.0;
+static CGFloat   gOffset    = -1.0;
 
 static NSTimer *gTimer = nil;
 static unsigned long long gLastDown = 0;
@@ -141,9 +141,9 @@ static void SBNSReloadPrefs(void) {
     if (fs < 5.0 || fs > 12.0) fs = 7.5;
     gFontSize = (CGFloat)fs;
 
-    id o = SBNSPref(kKeyOffset, @3.0);
-    double ofs = [o respondsToSelector:@selector(doubleValue)] ? [o doubleValue] : 3.0;
-    if (ofs < -2.0 || ofs > 10.0) ofs = 3.0;
+    id o = SBNSPref(kKeyOffset, @(-1.0));
+    double ofs = [o respondsToSelector:@selector(doubleValue)] ? [o doubleValue] : -1.0;
+    if (ofs < -3.0 || ofs > 10.0) ofs = -1.0;
     gOffset = (CGFloat)ofs;
 }
 
@@ -344,7 +344,7 @@ static void SBNSLayoutInItemView(UIView *item) {
         label.userInteractionEnabled = NO;
         label.text = @"0.0K/s";
         label.layer.shadowColor = [UIColor blackColor].CGColor;
-        label.layer.shadowOpacity = 0.30;
+        label.layer.shadowOpacity = 0.35;
         label.layer.shadowRadius = 0.5;
         label.layer.shadowOffset = CGSizeMake(0.0, 0.5);
         [map setObject:label forKey:root];
@@ -374,11 +374,11 @@ static void SBNSLayoutInItemView(UIView *item) {
     SBNSDiag(@"itemClass", NSStringFromClass([item class]));
     SBNSDiag(@"itemFrame", NSStringFromCGRect(itemRect));
     SBNSDiag(@"labelFrame", NSStringFromCGRect(label.frame));
+    SBNSDiag(@"offset", [NSString stringWithFormat:@"%.1f", gOffset]);
 
     SBNSEnsureTimer();
 }
 
-// 递归找类名含 needle 的视图
 static UIView *SBNSFindViewContaining(UIView *v, NSString *needle, int depth) {
     if (!v || depth > 6) return nil;
     NSString *cn = NSStringFromClass([v class]);
