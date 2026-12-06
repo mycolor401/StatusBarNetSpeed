@@ -1,0 +1,103 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>items</key>
+    <array>
+
+        <dict>
+            <key>cell</key>
+            <string>PSGroupCell</string>
+            <key>label</key>
+            <string>网速显示</string>
+            <key>footerText</key>
+            <string>在状态栏信号图标正下方显示实时网速。主屏、锁屏生效；App 内需把 Filter 改成 Mode = Any。</string>
+        </dict>
+        <dict>
+            <key>cell</key>
+            <string>PSSwitchCell</string>
+            <key>default</key>
+            <true/>
+            <key>defaults</key>
+            <string>com.jdev.statusspeed</string>
+            <key>key</key>
+            <string>enabled</string>
+            <key>label</key>
+            <string>启用网速显示</string>
+        </dict>
+
+        <dict>
+            <key>cell</key>
+            <string>PSGroupCell</string>
+            <key>label</key>
+            <string>显示内容</string>
+            <key>footerText</key>
+            <string>默认只显示下行。选「显示上下行」时格式为「下行|上行」，例如 12.3K|1.0K。</string>
+        </dict>
+        <dict>
+            <key>cell</key>
+            <string>PSLinkListCell</string>
+            <key>detail</key>
+            <string>PSListItemsController</string>
+            <key>default</key>
+            <integer>0</integer>
+            <key>defaults</key>
+            <string>com.jdev.statusspeed</string>
+            <key>key</key>
+            <string>direction</string>
+            <key>label</key>
+            <string>方向</string>
+            <key>validTitles</key>
+            <array>
+                <string>只显示下行</string>
+                <string>只显示上行</string>
+                <string>显示上下行</string>
+            </array>
+            <key>validValues</key>
+            <array>
+                <integer>0</integer>
+                <integer>1</integer>
+                <integer>2</integer>
+            </array>
+        </dict>
+
+        <dict>
+            <key>cell</key>
+            <string>PSGroupCell</string>
+            <key>label</key>
+            <string>外观</string>
+            <key>footerText</key>
+            <string>字号范围 5~12（默认 7.5）；向下偏移范围 -2~10（默认 3，越大越靠下）。修改后 1 秒内生效。</string>
+        </dict>
+        <dict>
+            <key>cell</key>
+            <string>PSEditTextCell</string>
+            <key>default</key>
+            <string>7.5</string>
+            <key>defaults</key>
+            <string>com.jdev.statusspeed</string>
+            <key>key</key>
+            <string>fontSize</string>
+            <key>keyboard</key>
+            <string>DecimalPad</string>
+            <key>label</key>
+            <string>字号</string>
+        </dict>
+        <dict>
+            <key>cell</key>
+            <string>PSEditTextCell</string>
+            <key>default</key>
+            <string>3</string>
+            <key>defaults</key>
+            <string>com.jdev.statusspeed</string>
+            <key>key</key>
+            <string>offset</string>
+            <key>keyboard</key>
+            <string>DecimalPad</string>
+            <key>label</key>
+            <string>向下偏移</string>
+        </dict>
+
+    </array>
+</dict>
+</plist>
