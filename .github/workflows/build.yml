@@ -1,0 +1,63 @@
+name: Build
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Theos, SDK and dpkg
+        run: |
+          brew install dpkg || true
+          git clone --recursive --depth 1 https://github.com/theos/theos.git "$HOME/theos"
+          mkdir -p "$HOME/theos/sdks"
+          git clone --depth 1 https://github.com/theos/sdks.git /tmp/sdks
+          for v in 15.6 15.5 16.4 14.5; do
+            if [ -d "/tmp/sdks/iPhoneOS${v}.sdk" ]; then cp -R "/tmp/sdks/iPhoneOS${v}.sdk" "$HOME/theos/sdks/"; fi
+          done
+          ls -la "$HOME/theos/sdks"
+
+      - name: Build (rootless, arm64 + arm64e)
+        run: |
+          make package FINALPACKAGE=1 THEOS="$HOME/theos" THEOS_PACKAGE_SCHEME=rootless ARCHS="arm64 arm64e"
+          ls -la packages
+          file .theos/obj/*/StatusBarNetSpeed.dylib .theos/_/var/jb/Library/MobileSubstrate/DynamicLibraries/StatusBarNetSpeed.dylib || true
+
+      - name: Convert to roothide layout
+        run: |
+          set -e
+          cd packages
+          RL=$(ls *_iphoneos-arm64.deb | head -1)
+          echo "rootless: $RL"
+          rm -rf /tmp/rl /tmp/rh
+          dpkg-deb -R "$RL" /tmp/rl
+          mkdir -p /tmp/rh
+          cp -R /tmp/rl/DEBIAN /tmp/rh/
+          cp -R /tmp/rl/var/jb/. /tmp/rh/
+          VER=$(grep '^Version:' /tmp/rh/DEBIAN/control | awk '{print $2}')
+          sed -i '' 's/^Architecture: .*/Architecture: iphoneos-arm64e/' /tmp/rh/DEBIAN/control
+          sed -i '' "s/^Version: .*/Version: ${VER}-roothide/" /tmp/rh/DEBIAN/control
+          dpkg-deb -b /tmp/rh "com.jdev.statusspeed_${VER}-roothide_iphoneos-arm64e.deb"
+          cp "com.jdev.statusspeed_${VER}-roothide_iphoneos-arm64e.deb" StatusBarNetSpeed-roothide.deb
+          dpkg-deb -c "StatusBarNetSpeed-roothide.deb"
+          ls -la
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: debs
+          path: packages/*.deb
+
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: Latest build
+          files: |
+            packages/*.deb
+          fail_on_unmatched_files: false
