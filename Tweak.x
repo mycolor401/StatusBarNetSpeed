@@ -1,13 +1,10 @@
 // ============================================================
 //  StatusBarNetSpeed  Tweak.x
-//  iOS 15.5+ / SpringBoard / arm64 + arm64e
+//  iOS 15.5+ / arm64 + arm64e
 //
-//  iOS 15 状态栏结构（实测）：
-//    UIStatusBar_Modern → _UIStatusBar → _UIStatusBarForegroundView
-//        → _UIStatusBarCellularSignalView / _UIStatusBarWifiSignalView
-//
-//  label 挂到 _UIStatusBar，放在信号柱下方；
-//  同时可选地把信号柱缩小/上移（transform，不改系统布局），让两者不拥挤。
+//  注入范围：Mode = Any（SpringBoard + 各 App），因为 App 内状态栏由 App 进程自己绘制
+//  目标：_UIStatusBar → _UIStatusBarForegroundView → _UIStatusBarCellularSignalView
+//  label 宽度随文字自适应（修 “...” 截断）；颜色每次布局重取，随场景/壁纸变化
 // ============================================================
 
 #import <Foundation/Foundation.h>
@@ -95,14 +92,12 @@ static NSString * const kKeyFontSize  = @"fontSize";
 static NSString * const kKeyOffset    = @"offset";
 
 static const NSInteger kSpeedLabelTag = 0x534E53;
+static const void *kSBNAssocRect = &kSBNAssocRect;
 
-// label.y = 信号柱底部 - offset；offset = -1 → 文字在下方 1pt
 static BOOL      gEnabled   = YES;
 static NSInteger gDirection = 0;
 static CGFloat   gFontSize  = 7.5;
 static CGFloat   gOffset    = -1.0;
-
-// 信号柱缩放与上移（transform，不改布局）
 static CGFloat   gSignalScale = 0.90;
 static CGFloat   gSignalLift  = 2.5;
 
@@ -283,6 +278,22 @@ static UIColor *SBNSFindForeground(UIView *v, int depth) {
     return nil;
 }
 
+// 根据当前文字重新算宽度，避免长文本被截成 “...”
+static void SBNSFitLabel(UILabel *l) {
+    if (!l) return;
+    NSValue *v = objc_getAssociatedObject(l, kSBNAssocRect);
+    if (!v) return;
+    CGRect ir = [v CGRectValue];
+
+    CGSize sz = [l sizeThatFits:CGSizeMake(300.0, 30.0)];
+    CGFloat w = MAX(sz.width + 2.0, 28.0);
+    CGFloat h = MAX(sz.height, 9.0);
+
+    l.frame = CGRectMake(CGRectGetMidX(ir) - w / 2.0,
+                         CGRectGetMaxY(ir) - gOffset,
+                         w, h);
+}
+
 static void SBNSTick(void);
 
 static void SBNSEnsureTimer(void) {
@@ -294,10 +305,10 @@ static void SBNSEnsureTimer(void) {
 }
 
 static void SBNSApplyText(NSString *text, BOOL hidden) {
-    NSArray *all = [SBNSAllLabels() allObjects];
-    for (UILabel *l in all) {
+    for (UILabel *l in [SBNSAllLabels() allObjects]) {
         l.text = text;
         l.hidden = hidden;
+        SBNSFitLabel(l);
     }
 }
 
@@ -342,7 +353,6 @@ static void SBNSTick(void) {
     SBNSApplyText(text, NO);
 }
 
-// 把信号柱缩小 + 上移（transform 不影响布局，不会被系统重置成错误值）
 static void SBNSApplySignalTransform(UIView *signal) {
     if (!signal) return;
 
@@ -376,6 +386,7 @@ static void SBNSLayoutInItemView(UIView *item) {
         label.textAlignment = NSTextAlignmentCenter;
         label.backgroundColor = [UIColor clearColor];
         label.userInteractionEnabled = NO;
+        label.lineBreakMode = NSLineBreakByClipping;
         label.text = @"0.0K/s";
         label.layer.shadowColor = [UIColor blackColor].CGColor;
         label.layer.shadowOpacity = 0.35;
@@ -383,7 +394,6 @@ static void SBNSLayoutInItemView(UIView *item) {
         label.layer.shadowOffset = CGSizeMake(0.0, 0.5);
         [map setObject:label forKey:root];
         [SBNSAllLabels() addObject:label];
-        SBNSDiag(@"labelCreated", NSStringFromClass([root class]));
     }
     if (label.superview != root) {
         [label removeFromSuperview];
@@ -392,23 +402,18 @@ static void SBNSLayoutInItemView(UIView *item) {
 
     label.font = [UIFont monospacedDigitSystemFontOfSize:gFontSize
                                                   weight:UIFontWeightSemibold];
+
+    // 颜色：每次布局重取，随场景/壁纸/状态栏样式变化
     UIColor *fg = SBNSFindForeground(root, 0);
     label.textColor = fg ?: [UIColor whiteColor];
 
+    // 记录信号柱在状态栏坐标系里的位置，tick 时用它重算宽度与位置
     CGRect itemRect = [item convertRect:item.bounds toView:root];
-    CGSize textSize = [label sizeThatFits:CGSizeMake(300.0, 30.0)];
-    CGFloat width  = MAX(textSize.width, 28.0);
-    CGFloat height = MAX(textSize.height, 9.0);
+    objc_setAssociatedObject(label, kSBNAssocRect,
+                             [NSValue valueWithCGRect:itemRect],
+                             OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 
-    label.frame = CGRectMake(CGRectGetMidX(itemRect) - width / 2.0,
-                             CGRectGetMaxY(itemRect) - gOffset,
-                             width,
-                             height);
-
-    SBNSDiag(@"itemFrame", NSStringFromCGRect(itemRect));
-    SBNSDiag(@"labelFrame", NSStringFromCGRect(label.frame));
-    SBNSDiag(@"labelCreated", [NSString stringWithFormat:@"scale=%.2f lift=%.1f offset=%.1f",
-                               gSignalScale, gSignalLift, gOffset]);
+    SBNSFitLabel(label);
 
     SBNSEnsureTimer();
 }
@@ -428,10 +433,6 @@ static void SBNSLayoutForBar(UIView *bar) {
     UIView *signal = SBNSFindViewContaining(bar, @"CellularSignalView", 0);
     if (!signal) signal = SBNSFindViewContaining(bar, @"WifiSignalView", 0);
     if (!signal) signal = SBNSFindViewContaining(bar, @"SignalView", 0);
-
-    SBNSDiag(@"barScan", [NSString stringWithFormat:@"children=%lu signal=%@",
-                           (unsigned long)bar.subviews.count,
-                           signal ? NSStringFromClass([signal class]) : @"nil"]);
 
     if (signal) SBNSLayoutInItemView(signal);
 }
