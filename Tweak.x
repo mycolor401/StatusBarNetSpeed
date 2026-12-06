@@ -5,7 +5,9 @@
 //  iOS 15 状态栏结构（实测）：
 //    UIStatusBar_Modern → _UIStatusBar → _UIStatusBarForegroundView
 //        → _UIStatusBarCellularSignalView / _UIStatusBarWifiSignalView
-//  label 挂到 _UIStatusBar，默认放在信号柱「下方」，不重叠。
+//
+//  label 挂到 _UIStatusBar，放在信号柱下方；
+//  同时可选地把信号柱缩小/上移（transform，不改系统布局），让两者不拥挤。
 // ============================================================
 
 #import <Foundation/Foundation.h>
@@ -94,13 +96,15 @@ static NSString * const kKeyOffset    = @"offset";
 
 static const NSInteger kSpeedLabelTag = 0x534E53;
 
-// offset 语义：label.y = 信号柱底部 - offset
-// offset = -1 → 文字在信号柱下方 1pt（不重叠）
-// offset 越大 → 越往上，会盖住信号柱
+// label.y = 信号柱底部 - offset；offset = -1 → 文字在下方 1pt
 static BOOL      gEnabled   = YES;
 static NSInteger gDirection = 0;
 static CGFloat   gFontSize  = 7.5;
 static CGFloat   gOffset    = -1.0;
+
+// 信号柱缩放与上移（transform，不改布局）
+static CGFloat   gSignalScale = 0.90;
+static CGFloat   gSignalLift  = 2.5;
 
 static NSTimer *gTimer = nil;
 static unsigned long long gLastDown = 0;
@@ -145,6 +149,16 @@ static void SBNSReloadPrefs(void) {
     double ofs = [o respondsToSelector:@selector(doubleValue)] ? [o doubleValue] : -1.0;
     if (ofs < -3.0 || ofs > 10.0) ofs = -1.0;
     gOffset = (CGFloat)ofs;
+
+    id ss = SBNSPref(@"signalScale", @0.90);
+    double sc = [ss respondsToSelector:@selector(doubleValue)] ? [ss doubleValue] : 0.90;
+    if (sc < 0.7 || sc > 1.0) sc = 0.90;
+    gSignalScale = (CGFloat)sc;
+
+    id sl = SBNSPref(@"signalLift", @2.5);
+    double lf = [sl respondsToSelector:@selector(doubleValue)] ? [sl doubleValue] : 2.5;
+    if (lf < 0.0 || lf > 6.0) lf = 2.5;
+    gSignalLift = (CGFloat)lf;
 }
 
 #pragma mark - 流量采样
@@ -328,8 +342,28 @@ static void SBNSTick(void) {
     SBNSApplyText(text, NO);
 }
 
+// 把信号柱缩小 + 上移（transform 不影响布局，不会被系统重置成错误值）
+static void SBNSApplySignalTransform(UIView *signal) {
+    if (!signal) return;
+
+    if (fabs(gSignalScale - 1.0) < 0.001 && gSignalLift < 0.01) {
+        if (!CGAffineTransformIsIdentity(signal.transform)) {
+            signal.transform = CGAffineTransformIdentity;
+        }
+        return;
+    }
+
+    CGAffineTransform t = CGAffineTransformMakeScale(gSignalScale, gSignalScale);
+    t = CGAffineTransformConcat(t, CGAffineTransformMakeTranslation(0, -gSignalLift));
+    if (!CGAffineTransformEqualToTransform(signal.transform, t)) {
+        signal.transform = t;
+    }
+}
+
 static void SBNSLayoutInItemView(UIView *item) {
     if (!item) return;
+
+    SBNSApplySignalTransform(item);
 
     UIView *root = SBNSStatusBarRoot(item);
     if (!root) return;
@@ -371,10 +405,10 @@ static void SBNSLayoutInItemView(UIView *item) {
                              width,
                              height);
 
-    SBNSDiag(@"itemClass", NSStringFromClass([item class]));
     SBNSDiag(@"itemFrame", NSStringFromCGRect(itemRect));
     SBNSDiag(@"labelFrame", NSStringFromCGRect(label.frame));
-    SBNSDiag(@"offset", [NSString stringWithFormat:@"%.1f", gOffset]);
+    SBNSDiag(@"labelCreated", [NSString stringWithFormat:@"scale=%.2f lift=%.1f offset=%.1f",
+                               gSignalScale, gSignalLift, gOffset]);
 
     SBNSEnsureTimer();
 }

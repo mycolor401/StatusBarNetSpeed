@@ -11,7 +11,7 @@
             <key>label</key>
             <string>网速显示</string>
             <key>footerText</key>
-            <string>在状态栏信号图标正下方显示实时网速。主屏、锁屏生效；App 内需把 Filter 改成 Mode = Any。</string>
+            <string>在状态栏信号图标正下方显示实时网速。主屏、锁屏生效。</string>
         </dict>
         <dict>
             <key>cell</key>
@@ -65,9 +65,46 @@
             <key>cell</key>
             <string>PSGroupCell</string>
             <key>label</key>
-            <string>外观</string>
+            <string>信号图标</string>
             <key>footerText</key>
-            <string>字号 5~12（默认 7.5）。偏移默认 -1（文字在信号柱下方不重叠）；调大数字会向上盖住信号柱，调小会向下。</string>
+            <string>把信号柱稍微缩小、上移，给下面的网速腾空间。缩放 0.7~1.0（1.0 = 不动），上移 0~6（默认 2.5）。</string>
+        </dict>
+        <dict>
+            <key>cell</key>
+            <string>PSEditTextCell</string>
+            <key>default</key>
+            <string>0.9</string>
+            <key>defaults</key>
+            <string>com.jdev.statusspeed</string>
+            <key>key</key>
+            <string>signalScale</string>
+            <key>keyboard</key>
+            <string>DecimalPad</string>
+            <key>label</key>
+            <string>缩放</string>
+        </dict>
+        <dict>
+            <key>cell</key>
+            <string>PSEditTextCell</string>
+            <key>default</key>
+            <string>2.5</string>
+            <key>defaults</key>
+            <string>com.jdev.statusspeed</string>
+            <key>key</key>
+            <string>signalLift</string>
+            <key>keyboard</key>
+            <string>DecimalPad</string>
+            <key>label</key>
+            <string>上移</string>
+        </dict>
+
+        <dict>
+            <key>cell</key>
+            <string>PSGroupCell</string>
+            <key>label</key>
+            <string>网速文字</string>
+            <key>footerText</key>
+            <string>字号 5~12（默认 7.5）。垂直偏移默认 -1（在信号柱下方）；调大数字会往上盖住信号柱，调小往下。</string>
         </dict>
         <dict>
             <key>cell</key>
