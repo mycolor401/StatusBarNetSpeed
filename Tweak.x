@@ -3,9 +3,11 @@
 //  iOS 15.5+ / SpringBoard / arm64 + arm64e
 //
 //  在状态栏「信号图标」正下方显示实时网速
-//  颜色跟随状态栏前景色；默认只显示下行；设置里可切上行/双向
-//  hook：UIStatusBarSignalStrengthItemView -layoutSubviews
+//  hook 两处，确保一定能布局到：
+//    1) _UIStatusBar -layoutSubviews   （状态栏根视图，主动找信号视图）
+//    2) UIStatusBarSignalStrengthItemView -layoutSubviews
 //  数据源：sysctl(NET_RT_IFLIST2)，1 秒采样
+//  诊断：写入 com.jdev.statusspeed.diag 偏好域
 // ============================================================
 
 #import <Foundation/Foundation.h>
@@ -18,7 +20,7 @@
 #import <sys/socket.h>
 #import <net/if.h>
 
-#pragma mark - 内核结构（iPhoneOS SDK 无 net/route.h，自声明）
+#pragma mark - 内核结构（iPhoneOS SDK 无 net/route.h）
 
 #ifndef RTM_IFINFO2
 #define RTM_IFINFO2 0x12
@@ -85,6 +87,8 @@ struct sbn_if_msghdr_min {
 #pragma mark - 配置
 
 static NSString * const kPrefsDomain = @"com.jdev.statusspeed";
+static NSString * const kDiagDomain  = @"com.jdev.statusspeed.diag";
+
 static NSString * const kKeyEnabled   = @"enabled";
 static NSString * const kKeyDirection = @"direction";
 static NSString * const kKeyFontSize  = @"fontSize";
@@ -101,6 +105,16 @@ static NSTimer *gTimer = nil;
 static unsigned long long gLastDown = 0;
 static unsigned long long gLastUp   = 0;
 static NSTimeInterval gLastTime = 0;
+
+#pragma mark - 诊断
+
+static void SBNSDiag(NSString *key, NSString *value) {
+    if (!key) return;
+    CFPreferencesSetAppValue((__bridge CFStringRef)key,
+                             (__bridge CFStringRef)(value ?: @""),
+                             (__bridge CFStringRef)kDiagDomain);
+    CFPreferencesAppSynchronize((__bridge CFStringRef)kDiagDomain);
+}
 
 #pragma mark - 配置读取
 
@@ -229,6 +243,29 @@ static UIView *SBNSStatusBarRoot(UIView *item) {
     return fallback ?: item;
 }
 
+// 在状态栏根视图里找信号视图：优先精确类名，退化为类名含 Signal
+static UIView *SBNSFindSignalView(UIView *bar) {
+    Class sigClass = NSClassFromString(@"UIStatusBarSignalStrengthItemView");
+
+    NSMutableArray *names = [NSMutableArray array];
+    for (UIView *v in bar.subviews) {
+        [names addObject:NSStringFromClass([v class])];
+        if (sigClass && [v isKindOfClass:sigClass]) return v;
+    }
+    for (UIView *v in bar.subviews) {
+        NSString *cn = NSStringFromClass([v class]);
+        if ([cn rangeOfString:@"Signal"].location != NSNotFound) return v;
+    }
+
+    static BOOL dumped = NO;
+    if (!dumped) {
+        dumped = YES;
+        SBNSDiag(@"barChildren", [names componentsJoinedByString:@", "]);
+        SBNSDiag(@"barClass", NSStringFromClass([bar class]));
+    }
+    return nil;
+}
+
 static UIColor *SBNSLabelColor(UILabel *l) {
     if (l.attributedText.length > 0) {
         UIColor *c = [l.attributedText attribute:NSForegroundColorAttributeName
@@ -334,6 +371,7 @@ static void SBNSLayoutInItemView(UIView *item) {
         label.layer.shadowOffset = CGSizeMake(0.0, 0.5);
         [map setObject:label forKey:root];
         [SBNSAllLabels() addObject:label];
+        SBNSDiag(@"labelCreated", NSStringFromClass([root class]));
     }
     if (label.superview != root) {
         [label removeFromSuperview];
@@ -355,10 +393,40 @@ static void SBNSLayoutInItemView(UIView *item) {
                              width,
                              height);
 
+    static BOOL logged = NO;
+    if (!logged) {
+        logged = YES;
+        SBNSDiag(@"itemClass", NSStringFromClass([item class]));
+        SBNSDiag(@"itemFrame", NSStringFromCGRect(itemRect));
+        SBNSDiag(@"labelFrame", NSStringFromCGRect(label.frame));
+    }
+
     SBNSEnsureTimer();
 }
 
+// 状态栏根视图布局时主动找信号视图（不依赖 item 自己触发）
+static void SBNSLayoutForBar(UIView *bar) {
+    UIView *signal = SBNSFindSignalView(bar);
+    if (signal) {
+        SBNSLayoutInItemView(signal);
+    }
+}
+
 #pragma mark - hook
+
+%hook _UIStatusBar
+
+- (void)layoutSubviews {
+    %orig;
+    static NSTimeInterval last = 0;
+    NSTimeInterval now = [NSDate timeIntervalSinceReferenceDate];
+    if (now - last < 0.3) return;
+    last = now;
+    SBNSReloadPrefs();
+    SBNSLayoutForBar((UIView *)self);
+}
+
+%end
 
 %hook UIStatusBarSignalStrengthItemView
 
@@ -373,5 +441,9 @@ static void SBNSLayoutInItemView(UIView *item) {
 #pragma mark - 构造函数
 
 %ctor {
-    NSLog(@"[StatusBarNetSpeed] loaded in %@", [NSProcessInfo processInfo].processName);
+    SBNSDiag(@"ctor", [NSString stringWithFormat:@"%@ pid=%d %@",
+                       [NSProcessInfo processInfo].processName,
+                       getpid(), [NSDate date]]);
+    SBNSDiag(@"classSignal", NSClassFromString(@"UIStatusBarSignalStrengthItemView") ? @"yes" : @"no");
+    SBNSDiag(@"classBar", NSClassFromString(@"_UIStatusBar") ? @"yes" : @"no");
 }
