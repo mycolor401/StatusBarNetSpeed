@@ -32,13 +32,12 @@ jobs:
         run: |
           mkdir -p prefs/Resources
           python3 - <<'PY'
-          import zlib, struct, math
+          import zlib, struct
 
           S = 58
           R = 13
 
           def rgba(x, y):
-              # 圆角矩形
               dx = dy = 0
               if x < R and y < R:
                   dx, dy = R - x, R - y
@@ -51,19 +50,16 @@ jobs:
               if dx * dx + dy * dy > R * R:
                   return (0, 0, 0, 0)
               t = y / (S - 1.0)
-              r = int(10 + (72 - 10) * t)
-              g = int(126 + (210 - 126) * t)
-              b = int(255 - (255 - 250) * t)
-              return (r, g, b, 255)
+              return (int(10 + (72 - 10) * t), int(126 + (210 - 126) * t), int(255 - 5 * t), 255)
 
           img = [[rgba(x, y) for x in range(S)] for y in range(S)]
 
           def put(x, y, c, a=255):
               if 0 <= x < S and 0 <= y < S:
                   base = img[y][x]
-                  sa = a / 255.0
                   if base[3] == 0:
                       return
+                  sa = a / 255.0
                   img[y][x] = (
                       int(c[0] * sa + base[0] * (1 - sa)),
                       int(c[1] * sa + base[1] * (1 - sa)),
@@ -71,17 +67,13 @@ jobs:
                       255,
                   )
 
-          # 四根信号柱（高度递增）
           base_y = 34
-          heights = [7, 12, 17, 22]
-          bw, gap, x0 = 6, 3, 7
-          for i, h in enumerate(heights):
-              bx = x0 + i * (bw + gap)
+          for i, h in enumerate([7, 12, 17, 22]):
+              bx = 7 + i * 9
               for y in range(base_y - h, base_y):
-                  for x in range(bx, bx + bw):
+                  for x in range(bx, bx + 6):
                       put(x, y, (255, 255, 255), 240)
 
-          # 底部一条细横线（代表网速）
           for y in range(39, 42):
               for x in range(7, 51):
                   put(x, y, (255, 255, 255), 190)
@@ -100,7 +92,6 @@ jobs:
           png += chunk(b'IHDR', struct.pack('>IIBBBBB', S, S, 8, 6, 0, 0, 0))
           png += chunk(b'IDAT', zlib.compress(raw, 9))
           png += chunk(b'IEND', b'')
-
           open('prefs/Resources/icon.png', 'wb').write(png)
           print('icon written', len(png))
           PY
@@ -164,6 +155,27 @@ jobs:
           dpkg-deb -b /tmp/rh "com.jdev.statusspeed_${VER}-roothide_iphoneos-arm64e.deb"
           dpkg-deb -c "com.jdev.statusspeed_${VER}-roothide_iphoneos-arm64e.deb"
           ls -la
+
+      - name: Remove old release assets
+        if: steps.build.outcome == 'success'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          VER=$(grep '^Version:' control | awk '{print $2}')
+          echo "current version: $VER"
+          gh release view latest --json assets -q '.assets[].name' 2>/dev/null | while read -r name; do
+            case "$name" in
+              "com.jdev.statusspeed_${VER}"*)
+                echo "keep: $name"
+                ;;
+              *)
+                echo "delete: $name"
+                gh release delete-asset latest "$name" -y >/dev/null 2>&1 || true
+                ;;
+            esac
+          done
+          gh release view latest --json assets -q '.assets[].name' 2>/dev/null || true
 
       - name: Upload artifact
         if: steps.build.outcome == 'success'
