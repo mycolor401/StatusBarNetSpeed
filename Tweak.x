@@ -1,5 +1,5 @@
-// StatusBarNetSpeed Tweak.x  v1.1.3
-// 位置改为「布局完成后再算」（dispatch_async 下一轮 runloop），消除跨场景上下偏移
+// StatusBarNetSpeed Tweak.x  v1.1.4
+// 修：网速变化时信号柱轻微闪动（label 尺寸固定 + 信号柱 layout 后同帧应用 transform）
 
 #import <Foundation/Foundation.h>
 #import <UIKit/UIKit.h>
@@ -63,6 +63,24 @@ static NSTimer *gTimer = nil;
 static unsigned long long gLastDown = 0;
 static unsigned long long gLastUp   = 0;
 static NSTimeInterval gLastTime = 0;
+
+// 固定尺寸的 UILabel 子类：文字变化不会改变 intrinsicContentSize，
+// 不会让父视图 (_UIStatusBar) 重新布局，避免信号柱 transform 被重置
+@interface SBNSpeedLabel : UILabel
+@end
+
+@implementation SBNSpeedLabel
+
+- (CGSize)intrinsicContentSize {
+    return CGSizeMake(kSpeedLabelWidth, MAX(ceil(gFontSize) + 4.0, 9.0));
+}
+
+- (void)setText:(NSString *)text {
+    if (text && self.text && [self.text isEqualToString:text]) return;
+    [super setText:text];
+}
+
+@end
 
 static void SBNSDiag(NSString *key, NSString *value) {
     if (!key) return;
@@ -259,12 +277,22 @@ static void SBNSTick(void) {
 static void SBNSApplySignalTransform(UIView *signal) {
     if (!signal) return;
     if (fabs(gSignalScale - 1.0) < 0.001 && gSignalLift < 0.01) {
-        if (!CGAffineTransformIsIdentity(signal.transform)) signal.transform = CGAffineTransformIdentity;
+        if (!CGAffineTransformIsIdentity(signal.transform)) {
+            [CATransaction begin];
+            [CATransaction setDisableActions:YES];
+            signal.transform = CGAffineTransformIdentity;
+            [CATransaction commit];
+        }
         return;
     }
     CGAffineTransform t = CGAffineTransformMakeScale(gSignalScale, gSignalScale);
     t = CGAffineTransformConcat(t, CGAffineTransformMakeTranslation(0, -gSignalLift));
-    if (!CGAffineTransformEqualToTransform(signal.transform, t)) signal.transform = t;
+    if (!CGAffineTransformEqualToTransform(signal.transform, t)) {
+        [CATransaction begin];
+        [CATransaction setDisableActions:YES];   // 关掉隐式动画，避免闪
+        signal.transform = t;
+        [CATransaction commit];
+    }
 }
 
 static UIView *SBNSFindViewContaining(UIView *v, NSString *needle, int depth) {
@@ -294,7 +322,7 @@ static void SBNSLayoutNow(UIView *bar) {
     NSMapTable *map = SBNSLabelMap();
     UILabel *label = [map objectForKey:root];
     if (!label) {
-        label = [[UILabel alloc] initWithFrame:CGRectZero];
+        label = [[SBNSpeedLabel alloc] initWithFrame:CGRectZero];
         label.tag = kSpeedLabelTag;
         label.textAlignment = NSTextAlignmentCenter;
         label.backgroundColor = [UIColor clearColor];
@@ -350,6 +378,26 @@ static void SBNSScheduleLayout(UIView *bar) {
     %orig;
     SBNSReloadPrefs();
     SBNSScheduleLayout((UIView *)self);
+}
+
+%end
+
+// 关键：信号柱自己布局完成后，同帧把 transform 补上，
+// 避免系统重置 transform 与我们的恢复之间出现一帧“跳回去”
+%hook _UIStatusBarCellularSignalView
+
+- (void)layoutSubviews {
+    %orig;
+    SBNSApplySignalTransform((UIView *)self);
+}
+
+%end
+
+%hook _UIStatusBarWifiSignalView
+
+- (void)layoutSubviews {
+    %orig;
+    SBNSApplySignalTransform((UIView *)self);
 }
 
 %end
