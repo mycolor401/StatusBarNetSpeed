@@ -11,27 +11,58 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install Theos, SDK and dpkg
+      - name: Install Theos, SDK, ldid
         run: |
           brew install dpkg || true
+          brew install ldid || true
           git clone --recursive --depth 1 https://github.com/theos/theos.git "$HOME/theos"
           mkdir -p "$HOME/theos/sdks"
           git clone --depth 1 https://github.com/theos/sdks.git /tmp/sdks
           cp -R /tmp/sdks/iPhoneOS*.sdk "$HOME/theos/sdks/" 2>/dev/null || true
-          ls -la "$HOME/theos/sdks"
+          echo "=== sdks ==="; ls -la "$HOME/theos/sdks" || true
+          echo "=== tools ==="
+          echo "ldid: $(which ldid || echo none)"
+          echo "ld: $(which ld || echo none)"
+          echo "dpkg-deb: $(which dpkg-deb || echo none)"
           xcodebuild -version || true
-          which clang ld ldid dpkg-deb || true
 
       - name: Build (rootless, arm64 + arm64e)
+        id: build
+        continue-on-error: true
         run: |
+          set -o pipefail
           SDKVER=$(ls "$HOME/theos/sdks" | sed -e 's/^iPhoneOS//' -e 's/\.sdk$//' | sort | tail -1)
-          echo "SDK detected: $SDKVER"
-          make package FINALPACKAGE=1 THEOS="$HOME/theos" THEOS_PACKAGE_SCHEME=rootless ARCHS="arm64 arm64e" TARGET="iphone:clang:${SDKVER}:15.0"
-          echo "--- packages ---"
-          ls -la packages
-          file .theos/_/var/jb/Library/MobileSubstrate/DynamicLibraries/StatusBarNetSpeed.dylib || true
+          echo "SDK detected: [$SDKVER]"
+          make package FINALPACKAGE=1 \
+            THEOS="$HOME/theos" \
+            THEOS_PACKAGE_SCHEME=rootless \
+            ARCHS="arm64 arm64e" \
+            TARGET="iphone:clang:${SDKVER}:15.0" 2>&1 | tee /tmp/build.log
+          echo "make exit code: ${PIPESTATUS[0]}"
+
+      - name: Publish build log
+        if: always()
+        run: |
+          mkdir -p out
+          if [ -f /tmp/build.log ]; then
+            head -120 /tmp/build.log > out/build_head.txt
+            tail -160 /tmp/build.log > out/build_tail.txt
+          else
+            echo "no build log" > out/build_head.txt
+          fi
+          wc -l out/*.txt
+
+      - name: Upload log to release
+        if: always()
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: debug
+          name: debug logs
+          files: out/*.txt
+          fail_on_unmatched_files: false
 
       - name: Convert to roothide layout
+        if: steps.build.outcome == 'success'
         run: |
           set -e
           cd packages
@@ -50,12 +81,14 @@ jobs:
           ls -la
 
       - name: Upload artifact
+        if: steps.build.outcome == 'success'
         uses: actions/upload-artifact@v4
         with:
           name: debs
           path: packages/*.deb
 
       - name: Publish release
+        if: steps.build.outcome == 'success'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
