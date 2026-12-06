@@ -22,10 +22,10 @@ jobs:
           mkdir -p "$HOME/theos/sdks"
           git clone --depth 1 https://github.com/theos/sdks.git /tmp/sdks
           cp -R /tmp/sdks/iPhoneOS*.sdk "$HOME/theos/sdks/" 2>/dev/null || true
-          echo "=== sdks ==="; ls -la "$HOME/theos/sdks" || true
-          echo "=== tools ==="
+          # 删掉过老的 SDK（9.3/10.3 之类），避免被选中
+          for v in 8.4 9.3 10.3 11.2 12.4; do rm -rf "$HOME/theos/sdks/iPhoneOS$v.sdk"; done
+          echo "=== sdks left ==="; ls "$HOME/theos/sdks" || true
           echo "ldid: $(which ldid || echo none)"
-          echo "ld: $(which ld || echo none)"
           echo "dpkg-deb: $(which dpkg-deb || echo none)"
           xcodebuild -version || true
 
@@ -34,8 +34,12 @@ jobs:
         continue-on-error: true
         run: |
           set -o pipefail
-          SDKVER=$(ls "$HOME/theos/sdks" | sed -e 's/^iPhoneOS//' -e 's/\.sdk$//' | sort | tail -1)
+          SDKVER=""
+          for v in 16.5 16.4 15.6 15.5 14.5 13.7; do
+            if [ -d "$HOME/theos/sdks/iPhoneOS$v.sdk" ]; then SDKVER="$v"; break; fi
+          done
           echo "SDK detected: [$SDKVER]"
+          test -n "$SDKVER"
           make package FINALPACKAGE=1 \
             THEOS="$HOME/theos" \
             THEOS_PACKAGE_SCHEME=rootless \
