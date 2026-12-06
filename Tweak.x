@@ -3,11 +3,8 @@
 //  iOS 15.5+ / SpringBoard / arm64 + arm64e
 //
 //  在状态栏「信号图标」正下方显示实时网速
-//  hook 两处，确保一定能布局到：
-//    1) _UIStatusBar -layoutSubviews   （状态栏根视图，主动找信号视图）
-//    2) UIStatusBarSignalStrengthItemView -layoutSubviews
-//  数据源：sysctl(NET_RT_IFLIST2)，1 秒采样
-//  诊断：写入 com.jdev.statusspeed.diag 偏好域
+//  hook：_UIStatusBar -layoutSubviews 与 UIStatusBarSignalStrengthItemView -layoutSubviews
+//  诊断：com.jdev.statusspeed.diag（ctor / classXXX / tree / layoutN）
 // ============================================================
 
 #import <Foundation/Foundation.h>
@@ -20,7 +17,7 @@
 #import <sys/socket.h>
 #import <net/if.h>
 
-#pragma mark - 内核结构（iPhoneOS SDK 无 net/route.h）
+#pragma mark - 内核结构
 
 #ifndef RTM_IFINFO2
 #define RTM_IFINFO2 0x12
@@ -114,6 +111,42 @@ static void SBNSDiag(NSString *key, NSString *value) {
                              (__bridge CFStringRef)(value ?: @""),
                              (__bridge CFStringRef)kDiagDomain);
     CFPreferencesAppSynchronize((__bridge CFStringRef)kDiagDomain);
+}
+
+// 递归 dump：只记类名含 Status/Signal 的视图
+static void SBNSDumpTree(UIView *v, int depth, NSMutableString *out) {
+    if (!v || depth > 10) return;
+    NSString *cn = NSStringFromClass([v class]);
+    if ([cn rangeOfString:@"Status"].location != NSNotFound ||
+        [cn rangeOfString:@"Signal"].location != NSNotFound) {
+        NSString *pad = [@"" stringByPaddingToLength:(NSUInteger)(depth * 2)
+                                          withString:@" "
+                                         startingAtIndex:0];
+        [out appendFormat:@"%@%@ %@\n", pad, cn, NSStringFromCGRect([v frame])];
+    }
+    for (UIView *s in [v subviews]) SBNSDumpTree(s, depth + 1, out);
+}
+
+static void SBNSDiagDumpWindows(void) {
+    NSMutableString *out = [NSMutableString string];
+
+    Class appCls = NSClassFromString(@"UIApplication");
+    if (!appCls) { SBNSDiag(@"tree", @"no UIApplication"); return; }
+    id app = ((id (*)(id, SEL))objc_msgSend)(appCls, @selector(sharedApplication));
+    if (!app) { SBNSDiag(@"tree", @"no sharedApplication"); return; }
+    if (![app respondsToSelector:@selector(windows)]) { SBNSDiag(@"tree", @"no windows"); return; }
+
+    NSArray *windows = ((id (*)(id, SEL))objc_msgSend)(app, @selector(windows));
+    [out appendFormat:@"windows=%lu\n", (unsigned long)windows.count];
+
+    int i = 0;
+    for (UIWindow *w in windows) {
+        [out appendFormat:@"[W%d] %@ %@\n", i,
+         NSStringFromClass([w class]), NSStringFromCGRect([w frame])];
+        SBNSDumpTree(w, 1, out);
+        if (++i > 12) break;
+    }
+    SBNSDiag(@"tree", out);
 }
 
 #pragma mark - 配置读取
@@ -243,34 +276,11 @@ static UIView *SBNSStatusBarRoot(UIView *item) {
     return fallback ?: item;
 }
 
-// 在状态栏根视图里找信号视图：优先精确类名，退化为类名含 Signal
-static UIView *SBNSFindSignalView(UIView *bar) {
-    Class sigClass = NSClassFromString(@"UIStatusBarSignalStrengthItemView");
-
-    NSMutableArray *names = [NSMutableArray array];
-    for (UIView *v in bar.subviews) {
-        [names addObject:NSStringFromClass([v class])];
-        if (sigClass && [v isKindOfClass:sigClass]) return v;
-    }
-    for (UIView *v in bar.subviews) {
-        NSString *cn = NSStringFromClass([v class]);
-        if ([cn rangeOfString:@"Signal"].location != NSNotFound) return v;
-    }
-
-    static BOOL dumped = NO;
-    if (!dumped) {
-        dumped = YES;
-        SBNSDiag(@"barChildren", [names componentsJoinedByString:@", "]);
-        SBNSDiag(@"barClass", NSStringFromClass([bar class]));
-    }
-    return nil;
-}
-
 static UIColor *SBNSLabelColor(UILabel *l) {
     if (l.attributedText.length > 0) {
         UIColor *c = [l.attributedText attribute:NSForegroundColorAttributeName
-                                         atIndex:0
-                                  effectiveRange:NULL];
+                                        atIndex:0
+                                 effectiveRange:NULL];
         if ([c isKindOfClass:[UIColor class]]) return c;
     }
     return l.textColor;
@@ -393,23 +403,30 @@ static void SBNSLayoutInItemView(UIView *item) {
                              width,
                              height);
 
-    static BOOL logged = NO;
-    if (!logged) {
-        logged = YES;
-        SBNSDiag(@"itemClass", NSStringFromClass([item class]));
-        SBNSDiag(@"itemFrame", NSStringFromCGRect(itemRect));
-        SBNSDiag(@"labelFrame", NSStringFromCGRect(label.frame));
-    }
+    SBNSDiag(@"itemClass", NSStringFromClass([item class]));
+    SBNSDiag(@"itemFrame", NSStringFromCGRect(itemRect));
+    SBNSDiag(@"labelFrame", NSStringFromCGRect(label.frame));
 
     SBNSEnsureTimer();
 }
 
-// 状态栏根视图布局时主动找信号视图（不依赖 item 自己触发）
+// 在状态栏根视图里找信号视图
 static void SBNSLayoutForBar(UIView *bar) {
-    UIView *signal = SBNSFindSignalView(bar);
-    if (signal) {
-        SBNSLayoutInItemView(signal);
+    Class sigClass = NSClassFromString(@"UIStatusBarSignalStrengthItemView");
+
+    SBNSDiag(@"barChildrenCount", [NSString stringWithFormat:@"%lu", (unsigned long)bar.subviews.count]);
+
+    UIView *signal = nil;
+    for (UIView *v in bar.subviews) {
+        if (sigClass && [v isKindOfClass:sigClass]) { signal = v; break; }
     }
+    if (!signal) {
+        for (UIView *v in bar.subviews) {
+            NSString *cn = NSStringFromClass([v class]);
+            if ([cn rangeOfString:@"Signal"].location != NSNotFound) { signal = v; break; }
+        }
+    }
+    if (signal) SBNSLayoutInItemView(signal);
 }
 
 #pragma mark - hook
@@ -446,4 +463,13 @@ static void SBNSLayoutForBar(UIView *bar) {
                        getpid(), [NSDate date]]);
     SBNSDiag(@"classSignal", NSClassFromString(@"UIStatusBarSignalStrengthItemView") ? @"yes" : @"no");
     SBNSDiag(@"classBar", NSClassFromString(@"_UIStatusBar") ? @"yes" : @"no");
+
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(3 * NSEC_PER_SEC)),
+                   dispatch_get_main_queue(), ^{
+        SBNSDiagDumpWindows();
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(4 * NSEC_PER_SEC)),
+                       dispatch_get_main_queue(), ^{
+            SBNSDiagDumpWindows();
+        });
+    });
 }
