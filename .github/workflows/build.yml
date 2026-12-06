@@ -22,12 +22,20 @@ jobs:
           mkdir -p "$HOME/theos/sdks"
           git clone --depth 1 https://github.com/theos/sdks.git /tmp/sdks
           cp -R /tmp/sdks/iPhoneOS*.sdk "$HOME/theos/sdks/" 2>/dev/null || true
-          # 删掉过老的 SDK（9.3/10.3 之类），避免被选中
           for v in 8.4 9.3 10.3 11.2 12.4; do rm -rf "$HOME/theos/sdks/iPhoneOS$v.sdk"; done
           echo "=== sdks left ==="; ls "$HOME/theos/sdks" || true
           echo "ldid: $(which ldid || echo none)"
           echo "dpkg-deb: $(which dpkg-deb || echo none)"
           xcodebuild -version || true
+
+      - name: Generate prefs icon
+        run: |
+          mkdir -p prefs/Resources
+          SRC=/System/Library/CoreServices/CoreTypes.bundle/Contents/Resources/GenericApplicationIcon.icns
+          sips -s format png -z 58 58 "$SRC" --out prefs/Resources/icon.png 2>/dev/null \
+            || sips -s format png -z 58 58 /System/Library/CoreServices/CoreTypes.bundle/Contents/Resources/GenericDocumentIcon.icns --out prefs/Resources/icon.png 2>/dev/null \
+            || true
+          ls -la prefs/Resources/ || true
 
       - name: Build (rootless, arm64 + arm64e)
         id: build

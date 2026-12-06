@@ -16,6 +16,8 @@
     <string>StatusBarNetSpeedPrefs</string>
     <key>CFBundlePackageType</key>
     <string>BUNDLE</string>
+    <key>CFBundleIconFile</key>
+    <string>icon.png</string>
     <key>CFBundleShortVersionString</key>
     <string>1.0.0</string>
     <key>CFBundleVersion</key>

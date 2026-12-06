@@ -1,6 +1,6 @@
 Package: com.jdev.statusspeed
 Name: StatusBarNetSpeed
-Version: 1.0.3
+Version: 1.0.4
 Architecture: iphoneos-arm64
 Description: 在状态栏信号图标下方显示实时网速（0.0K/s / 1.2M/s）
 Maintainer: iOS Developer <dev@example.com>

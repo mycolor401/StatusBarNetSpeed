@@ -67,7 +67,7 @@
             <key>label</key>
             <string>外观</string>
             <key>footerText</key>
-            <string>字号范围 5~12（默认 7.5）；向下偏移范围 -2~10（默认 3，越大越靠下）。修改后 1 秒内生效。</string>
+            <string>字号 5~12（默认 7.5）。偏移默认 -1（文字在信号柱下方不重叠）；调大数字会向上盖住信号柱，调小会向下。</string>
         </dict>
         <dict>
             <key>cell</key>
@@ -87,15 +87,15 @@
             <key>cell</key>
             <string>PSEditTextCell</string>
             <key>default</key>
-            <string>3</string>
+            <string>-1</string>
             <key>defaults</key>
             <string>com.jdev.statusspeed</string>
             <key>key</key>
             <string>offset</string>
             <key>keyboard</key>
-            <string>DecimalPad</string>
+            <string>NumbersAndPunctuation</string>
             <key>label</key>
-            <string>向下偏移</string>
+            <string>垂直偏移</string>
         </dict>
 
     </array>
