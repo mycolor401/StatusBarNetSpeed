@@ -1,5 +1,6 @@
-// StatusBarNetSpeed Tweak.x  v1.1.6
-// v1.1.6：去掉 tintColor 取色（会得到系统蓝）；控制中心不显示网速
+// StatusBarNetSpeed Tweak.x  v1.1.7
+// v1.1.7：字重可选（light/regular/medium/semibold/bold）；控制中心关闭后快速恢复；
+//          取色只用状态栏文字视图 + 缓存；控制中心/通知中心不显示
 
 #import <Foundation/Foundation.h>
 #import <UIKit/UIKit.h>
@@ -55,11 +56,13 @@ static const CGFloat kSpeedLabelWidth = 46.0;
 static BOOL      gEnabled   = YES;
 static NSInteger gDirection = 0;
 static CGFloat   gFontSize  = 7.5;
+static CGFloat   gFontWeight = UIFontWeightSemibold;
 static CGFloat   gOffset    = -1.0;
 static CGFloat   gSignalScale = 0.90;
 static CGFloat   gSignalLift  = 2.5;
 
 static NSTimer *gTimer = nil;
+static NSTimer *gVisTimer = nil;
 static unsigned long long gLastDown = 0;
 static unsigned long long gLastUp   = 0;
 static NSTimeInterval gLastTime = 0;
@@ -96,6 +99,15 @@ static id SBNSPref(NSString *key, id dv) {
     return v ?: dv;
 }
 
+static CGFloat SBNSWeightFromString(NSString *s) {
+    if (![s isKindOfClass:[NSString class]]) return UIFontWeightSemibold;
+    if ([s isEqualToString:@"light"])    return UIFontWeightLight;
+    if ([s isEqualToString:@"regular"])  return UIFontWeightRegular;
+    if ([s isEqualToString:@"medium"])   return UIFontWeightMedium;
+    if ([s isEqualToString:@"bold"])     return UIFontWeightBold;
+    return UIFontWeightSemibold;
+}
+
 static void SBNSReloadPrefs(void) {
     id e = SBNSPref(@"enabled", @YES);
     gEnabled = [e respondsToSelector:@selector(boolValue)] ? [e boolValue] : YES;
@@ -108,6 +120,9 @@ static void SBNSReloadPrefs(void) {
     double fs = [f respondsToSelector:@selector(doubleValue)] ? [f doubleValue] : 7.5;
     if (fs < 5.0 || fs > 12.0) fs = 7.5;
     gFontSize = (CGFloat)fs;
+
+    id w = SBNSPref(@"fontWeight", @"semibold");
+    gFontWeight = SBNSWeightFromString(w);
 
     id o = SBNSPref(@"offset", @(-1.0));
     double ofs = [o respondsToSelector:@selector(doubleValue)] ? [o doubleValue] : -1.0;
@@ -237,8 +252,6 @@ static CGFloat SBNSLuminance(UIColor *c) {
     return 0.299 * r + 0.587 * g + 0.114 * b;
 }
 
-// 取色：只看状态栏里的文字视图（时间/运营商/电量），取不到就用上次成功的，
-// 不用 tintColor（那是系统默认着色，会变蓝）
 static UIColor *SBNSResolveForeground(UIView *root) {
     UIColor *c = SBNSFindForeground(root, 0);
     if (c) {
@@ -249,7 +262,6 @@ static UIColor *SBNSResolveForeground(UIView *root) {
     return [UIColor whiteColor];
 }
 
-// 控制中心 / 通知中心等：不显示网速
 static BOOL SBNSIsExcludedContext(UIView *v) {
     UIView *cur = v;
     while (cur) {
@@ -275,6 +287,25 @@ static void SBNSEnsureTimer(void) {
         SBNSTick();
     }];
     [[NSRunLoop mainRunLoop] addTimer:gTimer forMode:NSRunLoopCommonModes];
+}
+
+// 轻量定时器：只修正可见性，让控制中心关闭后 0.25 秒内就恢复
+static void SBNSVisibilityCheck(void) {
+    SBNSReloadPrefs();
+    for (UILabel *l in [SBNSAllLabels() allObjects]) {
+        BOOL offscreen = (l.window == nil);
+        BOOL excluded = SBNSIsExcludedContext(l);
+        BOOL h = (!gEnabled || offscreen || excluded);
+        if (l.hidden != h) l.hidden = h;
+    }
+}
+
+static void SBNSEnsureVisTimer(void) {
+    if (gVisTimer) return;
+    gVisTimer = [NSTimer timerWithTimeInterval:0.25 repeats:YES block:^(NSTimer *t) {
+        SBNSVisibilityCheck();
+    }];
+    [[NSRunLoop mainRunLoop] addTimer:gVisTimer forMode:NSRunLoopCommonModes];
 }
 
 static void SBNSApplyText(NSString *text, BOOL hidden) {
@@ -386,7 +417,7 @@ static void SBNSLayoutNow(UIView *bar) {
     }
 
     UIFont *font = [UIFont monospacedDigitSystemFontOfSize:gFontSize
-                                                    weight:UIFontWeightSemibold];
+                                                    weight:gFontWeight];
     if (![label.font isEqual:font]) label.font = font;
 
     UIColor *fg = SBNSResolveForeground(root);
@@ -412,7 +443,9 @@ static void SBNSLayoutNow(UIView *bar) {
 
     BOOL excluded = SBNSIsExcludedContext(root);
     label.hidden = (!gEnabled || excluded);
+
     SBNSEnsureTimer();
+    SBNSEnsureVisTimer();
 }
 
 static void SBNSScheduleLayout(UIView *bar) {
