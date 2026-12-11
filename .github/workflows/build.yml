@@ -8,6 +8,11 @@ on:
 permissions:
   contents: write
 
+# 关键：串行执行，避免多个 run 同时跑“清理旧资产”而互删产物
+concurrency:
+  group: statusbarnetspeed-build
+  cancel-in-progress: false
+
 jobs:
   build:
     runs-on: macos-latest
