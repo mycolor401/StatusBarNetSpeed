@@ -11,7 +11,7 @@
             <key>label</key>
             <string>网速显示</string>
             <key>footerText</key>
-            <string>在状态栏信号图标正下方显示实时网速。主屏、锁屏生效。</string>
+            <string>在状态栏信号图标正下方显示实时网速。主屏、锁屏、App 内生效；控制中心与通知中心不显示。</string>
         </dict>
         <dict>
             <key>cell</key>
@@ -119,6 +119,36 @@
             <string>DecimalPad</string>
             <key>label</key>
             <string>字号</string>
+        </dict>
+        <dict>
+            <key>cell</key>
+            <string>PSLinkListCell</string>
+            <key>detail</key>
+            <string>PSListItemsController</string>
+            <key>default</key>
+            <string>semibold</string>
+            <key>defaults</key>
+            <string>com.jdev.statusspeed</string>
+            <key>key</key>
+            <string>fontWeight</string>
+            <key>label</key>
+            <string>字重</string>
+            <key>validTitles</key>
+            <array>
+                <string>细</string>
+                <string>常规</string>
+                <string>中粗</string>
+                <string>半粗（默认）</string>
+                <string>粗</string>
+            </array>
+            <key>validValues</key>
+            <array>
+                <string>light</string>
+                <string>regular</string>
+                <string>medium</string>
+                <string>semibold</string>
+                <string>bold</string>
+            </array>
         </dict>
         <dict>
             <key>cell</key>
