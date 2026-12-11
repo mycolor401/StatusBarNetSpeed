@@ -55,12 +55,15 @@ static const CGFloat kSpeedLabelWidth = 46.0;
 static BOOL      gEnabled   = YES;
 static NSInteger gDirection = 0;
 static CGFloat   gFontSize  = 7.5;
-static CGFloat   gFontWeight = UIFontWeightSemibold;
+
+// 0.3 = UIFontWeightSemibold（不能用 UIFontWeightSemibold 做静态初始化，它不是编译期常量）
+static CGFloat   gFontWeight = 0.3;
+
 static CGFloat   gOffset    = -1.0;
 static CGFloat   gSignalScale = 0.90;
 static CGFloat   gSignalLift  = 2.5;
 
-// 位置：<0 表示自动（跟随信号柱），>=0 表示绝对坐标（相对状态栏左上角）
+// 位置：<0 自动跟随信号柱；>=0 绝对坐标（相对状态栏左上角）
 static CGFloat   gPosX = -1.0;
 static CGFloat   gPosY = -1.0;
 
@@ -102,7 +105,6 @@ static id SBNSPref(NSString *key, id dv) {
     return v ?: dv;
 }
 
-// 字重：兼容字符串（light/regular/...）与数字索引（0~4）
 static CGFloat SBNSWeightFromValue(id v) {
     if ([v isKindOfClass:[NSString class]]) {
         NSString *s = (NSString *)v;
@@ -463,11 +465,11 @@ static void SBNSLayoutNow(UIView *bar) {
         CGFloat h = MAX(ceil(gFontSize) + 4.0, 9.0);
 
         CGFloat x, y;
-        if (gPosX >= 0.0) x = gPosX;                                    // 绝对坐标
-        else x = CGRectGetMidX(itemRect) - kSpeedLabelWidth / 2.0;      // 跟随信号柱居中
+        if (gPosX >= 0.0) x = gPosX;
+        else x = CGRectGetMidX(itemRect) - kSpeedLabelWidth / 2.0;
 
-        if (gPosY >= 0.0) y = gPosY;                                    // 绝对坐标
-        else y = CGRectGetMaxY(itemRect) - gOffset;                     // 信号柱下方 + 偏移
+        if (gPosY >= 0.0) y = gPosY;
+        else y = CGRectGetMaxY(itemRect) - gOffset;
 
         CGRect f = CGRectMake(x, y, kSpeedLabelWidth, h);
         if (!CGRectEqualToRect(label.frame, f)) label.frame = f;
