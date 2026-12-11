@@ -1,5 +1,5 @@
-// StatusBarNetSpeed Tweak.x  v1.1.5
-// v1.1.5 修：取色失败回退白、控制中心退出残留、浅底黑字阴影发脏
+// StatusBarNetSpeed Tweak.x  v1.1.6
+// v1.1.6：去掉 tintColor 取色（会得到系统蓝）；控制中心不显示网速
 
 #import <Foundation/Foundation.h>
 #import <UIKit/UIKit.h>
@@ -64,7 +64,6 @@ static unsigned long long gLastDown = 0;
 static unsigned long long gLastUp   = 0;
 static NSTimeInterval gLastTime = 0;
 
-// 上次成功取到的前景色（取不到时用它，避免突然变白）
 static UIColor *gLastFgColor = nil;
 
 @interface SBNSpeedLabel : UILabel
@@ -238,20 +237,34 @@ static CGFloat SBNSLuminance(UIColor *c) {
     return 0.299 * r + 0.587 * g + 0.114 * b;
 }
 
-// 取色优先级：信号柱 tintColor → 状态栏字符串视图 → 上次成功的颜色 → 白色
-static UIColor *SBNSResolveForeground(UIView *root, UIView *signal) {
-    UIColor *c = signal.tintColor;
-    if (c && CGColorGetAlpha(c.CGColor) > 0.5) {
-        gLastFgColor = c;
-        return c;
-    }
-    c = SBNSFindForeground(root, 0);
+// 取色：只看状态栏里的文字视图（时间/运营商/电量），取不到就用上次成功的，
+// 不用 tintColor（那是系统默认着色，会变蓝）
+static UIColor *SBNSResolveForeground(UIView *root) {
+    UIColor *c = SBNSFindForeground(root, 0);
     if (c) {
         gLastFgColor = c;
         return c;
     }
     if (gLastFgColor) return gLastFgColor;
     return [UIColor whiteColor];
+}
+
+// 控制中心 / 通知中心等：不显示网速
+static BOOL SBNSIsExcludedContext(UIView *v) {
+    UIView *cur = v;
+    while (cur) {
+        NSString *cn = NSStringFromClass([cur class]);
+        if ([cn rangeOfString:@"ControlCenter"].location != NSNotFound) return YES;
+        if ([cn rangeOfString:@"NotificationCenter"].location != NSNotFound) return YES;
+        cur = cur.superview;
+    }
+    UIWindow *w = v.window;
+    if (w) {
+        NSString *wn = NSStringFromClass([w class]);
+        if ([wn rangeOfString:@"ControlCenter"].location != NSNotFound) return YES;
+        if ([wn rangeOfString:@"NotificationCenter"].location != NSNotFound) return YES;
+    }
+    return NO;
 }
 
 static void SBNSTick(void);
@@ -266,9 +279,9 @@ static void SBNSEnsureTimer(void) {
 
 static void SBNSApplyText(NSString *text, BOOL hidden) {
     for (UILabel *l in [SBNSAllLabels() allObjects]) {
-        // 已脱离窗口的（控制中心淡出、旧状态栏）直接隐藏，避免残留
         BOOL offscreen = (l.window == nil);
-        BOOL h = hidden || offscreen;
+        BOOL excluded = SBNSIsExcludedContext(l);
+        BOOL h = hidden || offscreen || excluded;
         if (l.hidden != h) l.hidden = h;
         if (![l.text isEqualToString:text]) l.text = text;
     }
@@ -376,10 +389,9 @@ static void SBNSLayoutNow(UIView *bar) {
                                                     weight:UIFontWeightSemibold];
     if (![label.font isEqual:font]) label.font = font;
 
-    UIColor *fg = SBNSResolveForeground(root, signal);
+    UIColor *fg = SBNSResolveForeground(root);
     if (![label.textColor isEqual:fg]) label.textColor = fg;
 
-    // 阴影只在高亮度前景（白字/深色背景）时需要；浅底黑字加阴影会发脏
     CGFloat lum = SBNSLuminance(fg);
     CGFloat wantShadow = (lum > 0.6) ? 0.35 : 0.0;
     if (fabs(label.layer.shadowOpacity - wantShadow) > 0.01) {
@@ -398,7 +410,8 @@ static void SBNSLayoutNow(UIView *bar) {
         if (!CGRectEqualToRect(label.frame, f)) label.frame = f;
     }
 
-    label.hidden = !gEnabled;
+    BOOL excluded = SBNSIsExcludedContext(root);
+    label.hidden = (!gEnabled || excluded);
     SBNSEnsureTimer();
 }
 
