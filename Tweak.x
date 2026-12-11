@@ -1,6 +1,5 @@
-// StatusBarNetSpeed Tweak.x  v1.1.7
-// v1.1.7：字重可选（light/regular/medium/semibold/bold）；控制中心关闭后快速恢复；
-//          取色只用状态栏文字视图 + 缓存；控制中心/通知中心不显示
+// StatusBarNetSpeed Tweak.x  v1.1.8
+// v1.1.8：支持自由定位（posX/posY，-1 = 自动跟随信号柱）；字重取值兼容数字索引
 
 #import <Foundation/Foundation.h>
 #import <UIKit/UIKit.h>
@@ -61,6 +60,10 @@ static CGFloat   gOffset    = -1.0;
 static CGFloat   gSignalScale = 0.90;
 static CGFloat   gSignalLift  = 2.5;
 
+// 位置：<0 表示自动（跟随信号柱），>=0 表示绝对坐标（相对状态栏左上角）
+static CGFloat   gPosX = -1.0;
+static CGFloat   gPosY = -1.0;
+
 static NSTimer *gTimer = nil;
 static NSTimer *gVisTimer = nil;
 static unsigned long long gLastDown = 0;
@@ -99,12 +102,27 @@ static id SBNSPref(NSString *key, id dv) {
     return v ?: dv;
 }
 
-static CGFloat SBNSWeightFromString(NSString *s) {
-    if (![s isKindOfClass:[NSString class]]) return UIFontWeightSemibold;
-    if ([s isEqualToString:@"light"])    return UIFontWeightLight;
-    if ([s isEqualToString:@"regular"])  return UIFontWeightRegular;
-    if ([s isEqualToString:@"medium"])   return UIFontWeightMedium;
-    if ([s isEqualToString:@"bold"])     return UIFontWeightBold;
+// 字重：兼容字符串（light/regular/...）与数字索引（0~4）
+static CGFloat SBNSWeightFromValue(id v) {
+    if ([v isKindOfClass:[NSString class]]) {
+        NSString *s = (NSString *)v;
+        if ([s isEqualToString:@"light"])   return UIFontWeightLight;
+        if ([s isEqualToString:@"regular"]) return UIFontWeightRegular;
+        if ([s isEqualToString:@"medium"])  return UIFontWeightMedium;
+        if ([s isEqualToString:@"bold"])    return UIFontWeightBold;
+        if ([s isEqualToString:@"heavy"])   return UIFontWeightHeavy;
+        return UIFontWeightSemibold;
+    }
+    if ([v isKindOfClass:[NSNumber class]]) {
+        switch ([(NSNumber *)v integerValue]) {
+            case 0: return UIFontWeightLight;
+            case 1: return UIFontWeightRegular;
+            case 2: return UIFontWeightMedium;
+            case 3: return UIFontWeightSemibold;
+            case 4: return UIFontWeightBold;
+            default: return UIFontWeightSemibold;
+        }
+    }
     return UIFontWeightSemibold;
 }
 
@@ -121,8 +139,7 @@ static void SBNSReloadPrefs(void) {
     if (fs < 5.0 || fs > 12.0) fs = 7.5;
     gFontSize = (CGFloat)fs;
 
-    id w = SBNSPref(@"fontWeight", @"semibold");
-    gFontWeight = SBNSWeightFromString(w);
+    gFontWeight = SBNSWeightFromValue(SBNSPref(@"fontWeight", @"semibold"));
 
     id o = SBNSPref(@"offset", @(-1.0));
     double ofs = [o respondsToSelector:@selector(doubleValue)] ? [o doubleValue] : -1.0;
@@ -138,6 +155,16 @@ static void SBNSReloadPrefs(void) {
     double lf = [sl respondsToSelector:@selector(doubleValue)] ? [sl doubleValue] : 2.5;
     if (lf < 0.0 || lf > 6.0) lf = 2.5;
     gSignalLift = (CGFloat)lf;
+
+    id px = SBNSPref(@"posX", @(-1.0));
+    double x = [px respondsToSelector:@selector(doubleValue)] ? [px doubleValue] : -1.0;
+    if (x >= 0.0 && x > 600.0) x = -1.0;
+    gPosX = (CGFloat)x;
+
+    id py = SBNSPref(@"posY", @(-1.0));
+    double y = [py respondsToSelector:@selector(doubleValue)] ? [py doubleValue] : -1.0;
+    if (y >= 0.0 && y > 120.0) y = -1.0;
+    gPosY = (CGFloat)y;
 }
 
 static void SBNSReadBytes(unsigned long long *down, unsigned long long *up) {
@@ -289,7 +316,6 @@ static void SBNSEnsureTimer(void) {
     [[NSRunLoop mainRunLoop] addTimer:gTimer forMode:NSRunLoopCommonModes];
 }
 
-// 轻量定时器：只修正可见性，让控制中心关闭后 0.25 秒内就恢复
 static void SBNSVisibilityCheck(void) {
     SBNSReloadPrefs();
     for (UILabel *l in [SBNSAllLabels() allObjects]) {
@@ -435,9 +461,15 @@ static void SBNSLayoutNow(UIView *bar) {
     CGRect itemRect = [signal convertRect:signal.bounds toView:root];
     if (itemRect.size.width > 1.0 && itemRect.size.height > 1.0) {
         CGFloat h = MAX(ceil(gFontSize) + 4.0, 9.0);
-        CGRect f = CGRectMake(CGRectGetMidX(itemRect) - kSpeedLabelWidth / 2.0,
-                              CGRectGetMaxY(itemRect) - gOffset,
-                              kSpeedLabelWidth, h);
+
+        CGFloat x, y;
+        if (gPosX >= 0.0) x = gPosX;                                    // 绝对坐标
+        else x = CGRectGetMidX(itemRect) - kSpeedLabelWidth / 2.0;      // 跟随信号柱居中
+
+        if (gPosY >= 0.0) y = gPosY;                                    // 绝对坐标
+        else y = CGRectGetMaxY(itemRect) - gOffset;                     // 信号柱下方 + 偏移
+
+        CGRect f = CGRectMake(x, y, kSpeedLabelWidth, h);
         if (!CGRectEqualToRect(label.frame, f)) label.frame = f;
     }
 
