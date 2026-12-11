@@ -11,7 +11,7 @@
             <key>label</key>
             <string>网速显示</string>
             <key>footerText</key>
-            <string>在状态栏信号图标正下方显示实时网速。主屏、锁屏、App 内生效；控制中心与通知中心不显示。</string>
+            <string>在状态栏显示实时网速。主屏、锁屏、App 内生效；控制中心与通知中心不显示。</string>
         </dict>
         <dict>
             <key>cell</key>
@@ -65,6 +65,43 @@
             <key>cell</key>
             <string>PSGroupCell</string>
             <key>label</key>
+            <string>位置</string>
+            <key>footerText</key>
+            <string>默认 -1 表示自动：水平居中于信号柱、垂直在信号柱下方。想自由摆放就填绝对值（相对状态栏左上角）：水平 0~430，垂直 0~60。</string>
+        </dict>
+        <dict>
+            <key>cell</key>
+            <string>PSEditTextCell</string>
+            <key>default</key>
+            <string>-1</string>
+            <key>defaults</key>
+            <string>com.jdev.statusspeed</string>
+            <key>key</key>
+            <string>posX</string>
+            <key>keyboard</key>
+            <string>NumbersAndPunctuation</string>
+            <key>label</key>
+            <string>水平位置</string>
+        </dict>
+        <dict>
+            <key>cell</key>
+            <string>PSEditTextCell</string>
+            <key>default</key>
+            <string>-1</string>
+            <key>defaults</key>
+            <string>com.jdev.statusspeed</string>
+            <key>key</key>
+            <string>posY</string>
+            <key>keyboard</key>
+            <string>NumbersAndPunctuation</string>
+            <key>label</key>
+            <string>垂直位置</string>
+        </dict>
+
+        <dict>
+            <key>cell</key>
+            <string>PSGroupCell</string>
+            <key>label</key>
             <string>信号图标</string>
             <key>footerText</key>
             <string>把信号柱稍微缩小、上移，给下面的网速腾空间。缩放 0.7~1.0（1.0 = 不动），上移 0~6（默认 2.5）。</string>
@@ -104,7 +141,7 @@
             <key>label</key>
             <string>网速文字</string>
             <key>footerText</key>
-            <string>字号 5~12（默认 7.5）。垂直偏移默认 -1（在信号柱下方）；调大数字会往上盖住信号柱，调小往下。</string>
+            <string>字号 5~12（默认 7.5）。字重在字号较小时差异不明显，可调大字号再看。垂直偏移仅“自动位置”下有效（-1 默认）。</string>
         </dict>
         <dict>
             <key>cell</key>
